@@ -721,8 +721,12 @@ milestones, map-proof results); the design brief and language is
   the exact commands/arguments, the data snapshots (iNat open-data date,
   ALA pull date, name-map version), seeds, and the GCS paths of the
   embeddings — enough to rebuild the same files. Caches and embeddings
-  stay out of git (pipeline/cache/ is ignored; GCS
-  gs://leo-superresolution-izzy-plantid holds the embeddings).
+  stay out of git (pipeline/cache/ is ignored). The GCS bucket
+  gs://leo-superresolution-izzy-plantid that held the embeddings was
+  DELETED on 2026-12-02 (Leo: reconstructable from the committed scripts
+  if ever needed; it cost storage every month) — the paths in the scripts,
+  README and shipped provenance records name a bucket that no longer
+  exists, so a rebuild starts by re-creating it and re-embedding.
 - **Acknowledgements (licence texts of what ships):** `python3
   pipeline/build_acknowledgements.py [--fresh]` (stdlib, ~5 s cold) →
   `ios/IzzyMap/Resources/Data/acknowledgements.json`, shown by
