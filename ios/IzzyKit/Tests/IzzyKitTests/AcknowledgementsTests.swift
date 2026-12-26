@@ -45,7 +45,8 @@ struct AcknowledgementsTests {
     /// licence) the build verified.
     @Test func glyphsAreTheVerifiedFiles() throws {
         let glyphs = TestData.package.deletingLastPathComponent().appending(path: "IzzyMap/Resources/glyphs")
-        #expect(doc.glyphs.count == 2)
+        // Regular, Bold and (plant names, 2026-12-26) Italic
+        #expect(doc.glyphs.count == 3)
         for (path, sha) in doc.glyphs {
             let bytes = try Data(contentsOf: glyphs.appending(path: path))
             #expect(SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined() == sha, "\(path)")
