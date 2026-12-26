@@ -262,8 +262,17 @@ final class PinsTests: XCTestCase {
         XCTAssertTrue(eventually(patience(3)) {
             search.exists && search.frame.minY > window.frame.height * 0.6
         }, "the sheet back at its glance — \(message)", file: file, line: line)
+        // It settles: the card gone, the sheet shrinks to the search bar and
+        // grows back for the notice row. A slow runner was measured between
+        // the two (761, then 691 pt; 2026-12-26) — so wait for a second
+        // without movement; a see-saw never gives one.
+        var y = search.frame.minY, still = Date.now
+        XCTAssertTrue(eventually(patience(5)) {
+            let now = search.frame.minY
+            if abs(now - y) > 1 { (y, still) = (now, .now) }
+            return Date.now.timeIntervalSince(still) >= 1
+        }, "the sheet settles — \(message)", file: file, line: line)
         // and it stays there (no detent see-saw once the keyboard is gone)
-        let y = search.frame.minY
         sleep(1)
         XCTAssertEqual(search.frame.minY, y, accuracy: 1, "the sheet at rest — \(message)", file: file, line: line)
         XCTAssertTrue(app.buttons["layers-button"].isHittable, "the map's controls answer — \(message)", file: file, line: line)
