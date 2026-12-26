@@ -46,7 +46,8 @@ nonisolated enum ThumbnailSubject: Hashable, Sendable {
         case let .base(base): base.archive
         case let .overlay(overlay): overlay.archive
         case .relief: .relief
-        case .trees, .spot: nil
+        case .trees: nil
+        case .spot: .tasveg
         }
     }
 
@@ -188,7 +189,8 @@ final class LayerThumbnails {
         let file: URL
         /// Tests: render this style instead of the layer state's.
         var styleJSON: String?
-        /// Tests: never written to disk.
+        /// Never written to disk: a spot's picture (one per logged plant,
+        /// so they would pile up there) and tests.
         var transient = false
     }
 
@@ -238,7 +240,8 @@ final class LayerThumbnails {
         let missing = subject.requiredArchive.map { data.url(for: $0) == nil } ?? false
         let streams = missing && Self.streamsAtThumbnailZoom(state, data: data, camera: subject.camera)
         let request = Request(subject: subject, state: state, data: data, tables: tables, scale: scale,
-                              streams: streams, file: directory.appending(path: Self.hash(key) + ".png"))
+                              streams: streams, file: directory.appending(path: Self.hash(key) + ".png"),
+                              transient: { if case .spot = subject { true } else { false } }())
         if missing {
             // nothing local to draw: live tiles while online (a base), else
             // the placeholder — an overlay or relief has no live source

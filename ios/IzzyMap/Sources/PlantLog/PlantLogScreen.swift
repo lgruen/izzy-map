@@ -382,7 +382,7 @@ nonisolated enum PlantLogText {
     /// name; nil when the place is unknown.
     static func place(_ plant: LoggedPlant) -> String? {
         guard plant.lat != nil else { return nil }
-        return [plant.place, plant.area].first { !$0.isEmpty } ?? "On the map"
+        return [plant.place, plant.area].first { !$0.isEmpty } ?? (plant.isInTasmania ? "On the map" : "Outside Tasmania")
     }
 
     /// "19 Dec 2026, 14:12 · GPS ± 5 m", how the date and the place are known.

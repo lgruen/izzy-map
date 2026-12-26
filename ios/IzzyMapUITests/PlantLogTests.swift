@@ -47,6 +47,18 @@ final class PlantLogUITests: XCTestCase {
         XCTAssertTrue(eventually(wait) { self.any(app, "plant-log-verdict").label.hasPrefix("You and IzzyMap") })
     }
 
+    /// Taps a row once the sheet it came up in stands still: a tap on a
+    /// sheet still sliding up lands beside it.
+    @MainActor
+    private func tapSettled(_ row: XCUIElement) {
+        var last = CGRect.null
+        _ = eventually(patience(5)) {
+            defer { last = row.frame }
+            return row.isHittable && row.frame == last
+        }
+        row.tap()
+    }
+
     /// Drags the Layers list up by coordinates, as LayersTests does: XCUITest
     /// reports the iPad popover's list with an empty visible frame.
     @MainActor
@@ -77,7 +89,7 @@ final class PlantLogUITests: XCTestCase {
         shot("plant-log-filtered")
         app.buttons["plant-log-filter-wet feet"].tap()
         XCTAssertTrue(scoparia.appears(within: wait))
-        scoparia.tap()
+        tapSettled(scoparia)
         XCTAssertTrue(any(app, "plant-log-name").appears(within: wait))
         shot("plant-log-page")
         let add = app.buttons["plant-tag-add"]
@@ -107,7 +119,7 @@ final class PlantLogUITests: XCTestCase {
         row.tap()
         let gunnii = app.buttons["plant-log-row-Nothofagus gunnii"]
         XCTAssertTrue(gunnii.appears(within: wait))
-        gunnii.tap()
+        tapSettled(gunnii)
         XCTAssertTrue(any(app, "plant-log-community").appears(within: wait), "the community at the spot")
         shot("plant-log-community")
         app.buttons["plant-log-show"].tap()

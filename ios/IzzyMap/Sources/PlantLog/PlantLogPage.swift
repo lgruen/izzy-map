@@ -151,7 +151,7 @@ struct PlantLogPage: View {
                     if plant.lat == nil {
                         Text("Not known: the photo doesn’t say").accessibilityIdentifier("plant-log-no-place")
                     } else {
-                        Text(plant.placeName.line.isEmpty ? "On the map" : plant.placeName.line)
+                        Text(plant.placeName.line.isEmpty ? PlantLogText.place(plant) ?? "" : plant.placeName.line)
                         if let how = PlantLogText.how(plant) { small(how.prefix(1).uppercased() + how.dropFirst()) }
                     }
                 }
@@ -188,6 +188,8 @@ struct PlantLogPage: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             KeyBox(hex: known?.color, opacity: 1, width: 21, height: 14)
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
+            // as the map letters it: many communities share a colour
+            CodeText(code: code)
             Text(BotanicalNames.attributed(known.map { Community.stripCodePrefix($0.name) } ?? code))
                 .fontDesign(.serif)
         }
@@ -209,13 +211,12 @@ struct PlantLogPage: View {
             if plant.isInTasmania {
                 // ~10 m is plenty, and one picture for a spot
                 let subject = ThumbnailSubject.spot(latitude: (lat * 1e4).rounded() / 1e4, longitude: (lon * 1e4).rounded() / 1e4)
+                let picture = thumbnails.image(subject, state: .default, data: model.data, scale: scale)
                 Button { model.showPlant(plantID) } label: {
                     Rectangle().fill(.fill.tertiary)
                         .frame(width: size.width, height: size.height)
                         .overlay {
-                            if let image = thumbnails.image(subject, state: .default, data: model.data, scale: scale) {
-                                Image(uiImage: image).resizable().scaledToFill()
-                            }
+                            if let picture { Image(uiImage: picture).resizable().scaledToFill() }
                         }
                         .clipped()
                         .overlay { PlantMark(side: 16) }
@@ -226,7 +227,8 @@ struct PlantLogPage: View {
                 .hoverEffect(.highlight)
                 .accessibilityLabel("Show on map")
                 .accessibilityIdentifier("plant-log-show")
-                .task(id: SpotKey(subject: subject, data: model.data)) {
+                // (drawn again when a memory warning took it)
+                .task(id: SpotKey(subject: subject, data: model.data, missing: picture == nil)) {
                     await thumbnails.load(subject, current: .default, data: model.data, tables: model.tables, scale: scale)
                 }
             }
@@ -251,6 +253,7 @@ struct PlantLogPage: View {
     private struct SpotKey: Equatable {
         let subject: ThumbnailSubject
         let data: DataLocation
+        let missing: Bool
     }
 
     // MARK: The guide
