@@ -163,7 +163,11 @@ final class PlantIDUITests: XCTestCase {
         // Frame Again keeps the photo
         app.navigationBars.buttons.element(boundBy: 0).tap()
         let reframe = app.buttons["plant-id-reframe"]
-        for _ in 0 ..< 4 where !reframe.isHittable { app.swipeUp() }
+        // clear of the bar at the foot (Keep in my plant log), not behind it
+        let bar = app.buttons["plant-log-keep"]
+        XCTAssertTrue(bar.exists, "the bar at the foot")
+        for _ in 0 ..< 6 where !(reframe.isHittable && reframe.frame.maxY <= bar.frame.minY) { app.swipeUp() }
+        XCTAssertLessThanOrEqual(reframe.frame.maxY, bar.frame.minY, "Frame Again scrolls clear of the bar")
         reframe.tap()
         XCTAssertTrue(app.descendants(matching: .any)["plant-id-frame"].appears(within: wait))
         XCTAssertTrue(app.descendants(matching: .any)["plant-id-framing-hint"].exists, "framing hint")

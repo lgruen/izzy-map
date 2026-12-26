@@ -40,7 +40,6 @@ struct PlantIDResults: View {
             PhotoViewer(model: model, title: AttributedString("Your photo and the matches"),
                         photos: viewerPages.map(\.photo), page: $viewerPage)
         }
-        .accessibilityIdentifier("plant-id-results")
     }
 
     /// The viewer's pages: her photo, then every candidate with a photo
@@ -96,6 +95,8 @@ struct PlantIDResults: View {
             .padding(.horizontal, twoColumns ? 20 : 16)
             .padding(.vertical, 16)
         }
+        // on the scroll view: put on the whole page, it replaces the bar's own
+        .accessibilityIdentifier("plant-id-results")
         // one action for the whole answer: always in reach, and never a
         // black slab under the black bar that says how sure it is
         .safeAreaBar(edge: .bottom) { keepInLog }
