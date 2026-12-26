@@ -398,9 +398,9 @@ milestones, map-proof results); the design brief and language is
   (`LoggedPlant`, `LoggedPhoto`, `LoggedOriginal`; the pin records are
   untouched): diary by day, tags, a page per plant, an ink leaf square on
   the map (`PlantMarkPresenter`, runtime layers just below the pins).
-  `Features.plantLog` is ON in DEBUG, OFF in Release until its schema is in
-  CloudKit Production (the schema step below, then flip the switch); off,
-  the store's schema is exactly the pins'. The community at a spot is read
+  `Features.plantLog` is on in every build since 2026-12-26 (schema in
+  CloudKit Production that day); off, the store's schema is exactly the
+  pins'. The community at a spot is read
   from the TASVEG archive at display time (IzzyKit `VectorTile`), place
   names from the bundled search index (`NearestPlace`), once, at saving.
 - `pipeline/` — data prep (bash/python via uv; tippecanoe/gdal/pmtiles
@@ -776,7 +776,8 @@ milestones, map-proof results); the design brief and language is
   Connect API key — the exact command approved by Leo; macOS opens the
   iOS app only inside its wrapper bundle); deployed 2026-11-24
   (CD_PinProject, CD_SavedPin, CD_PinPhoto, CD_PinPhotoOriginal +
-  indexes).
+  indexes) and 2026-12-26 (CD_LoggedPlant, CD_LoggedPhoto,
+  CD_LoggedOriginal).
 
 ## Native gotchas (map proof + milestone 1, 2026-11-03)
 
@@ -1171,6 +1172,13 @@ tree data sheets are fetched by the device straight from their publishers
 
 ## Status log
 
+- 2026-12-26: Plant log (`docs/PLANT_LOG.md`), Izzy's choices from an
+  options sheet: keep an identified plant, a diary by day with tags, a page
+  per plant, its own mark on the map; in the pins' store and iCloud. Also
+  Identify no longer calls the model missing during the launch's pack
+  lookup. Two adversarial reviews (Undo for a moved plant, shutter time and
+  place, one entry per photo, …). NOT yet verified by anyone: a real camera
+  photo, sync of the new records between two devices in Production.
 - 2026-11-24: Pins on in TestFlight builds (`docs/PINS_PLAN.md`) — saved
   points with title, note, colour, project and photos (camera or
   library); projects, archive, Recently deleted (30 days); long-press or

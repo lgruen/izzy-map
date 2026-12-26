@@ -57,7 +57,7 @@ the map's data colours. Selected: larger, in the selection's red frame.
 PINS_PLAN §3. Own entities rather than fields on the pin records, so that
 the deployed schema is untouched while the log is switched off.
 
-## Before it reaches TestFlight
+## Before it reached TestFlight (all done 2026-12-26)
 
 1. The CloudKit schema step (CLAUDE.md, "CloudKit schema change"): a DEBUG
    device build with `-pinsCreateSchema YES`; expect LoggedPlant,

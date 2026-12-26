@@ -13,18 +13,12 @@ nonisolated enum Features {
     /// and Production.
     static let pins = true
 
-    /// The plant log (docs/PLANT_LOG.md), in the pins' store. Off in
-    /// Release until its record types (CD_LoggedPlant, CD_LoggedPhoto,
-    /// CD_LoggedOriginal) are deployed to CloudKit Production — a build
-    /// that writes undeployed types can't sync them, and might hold up the
-    /// pins beside them. Off means: the store's schema is exactly the
-    /// pins', and nothing in the interface mentions the log. After the
-    /// deployment: `true` for every build.
-    #if DEBUG
+    /// The plant log (docs/PLANT_LOG.md), in the pins' store. On in every
+    /// build since 2026-12-26: its record types (CD_LoggedPlant,
+    /// CD_LoggedPhoto, CD_LoggedOriginal) are deployed to CloudKit
+    /// Production. Off would mean: the store's schema is exactly the pins',
+    /// and nothing in the interface mentions the log.
     static let plantLog = pins
-    #else
-    static let plantLog = false
-    #endif
 }
 
 /// Core Location's own latest position for the pin button. MapLibre
