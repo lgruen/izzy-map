@@ -1,9 +1,11 @@
 import IzzyKit
 import SwiftUI
 
-/// One logged plant (the page Izzy approved, 2026-12-26): her photo, what
-/// it is, whether that is right, where it grew, her note and tags, and what
-/// else it could have been. Everything is edited in place.
+/// One logged plant, laid out like a pressed plant on its sheet (Izzy's
+/// choice, 2026-12-26): her photo, and over its foot a ruled specimen label
+/// — name, community, place, date, who named it, a small map. Then whether
+/// that is right, the guide, her note and tags, and what else it could have
+/// been. Everything is edited in place.
 struct PlantLogPage: View {
     let model: AppModel
     let store: PinStore
@@ -22,6 +24,7 @@ struct PlantLogPage: View {
     @FocusState private var noteFocused: Bool
     @Environment(\.displayScale) private var scale
     @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(LayerThumbnails.self) private var thumbnails
 
     private var library: PlantLibrary { .shared }
 
@@ -67,16 +70,17 @@ struct PlantLogPage: View {
     private func content(_ plant: LoggedPlant) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             header(plant)
-            VStack(alignment: .leading, spacing: 24) {
-                names(plant)
-                verdict(plant)
-                whereItGrew(plant)
+            VStack(alignment: .leading, spacing: 0) {
+                label(plant)
+                verdict(plant).padding(.vertical, 4)
+                about(plant)
                 note(plant)
                 PlantTagEditor(store: store, plant: plant)
-                others(plant)
+                others(plant).padding(.top, 24)
             }
             .padding(.horizontal, 16)
-            .padding(.top, 16)
+            // the label is stuck over the photo's foot
+            .padding(.top, -48)
             .padding(.bottom, 32)
         }
         .frame(maxWidth: widthClass == .regular ? 620 : .infinity, alignment: .leading)
@@ -88,7 +92,7 @@ struct PlantLogPage: View {
     private func header(_ plant: LoggedPlant) -> some View {
         // the framed square at once, the whole photo over it when decoded
         Color(uiColor: .tertiarySystemFill)
-            .aspectRatio(4 / 3, contentMode: .fit)
+            .aspectRatio(widthClass == .regular ? 3 / 2 : 1, contentMode: .fit)
             .overlay {
                 if let image = photo ?? store.plantThumbnail(plant) {
                     Image(uiImage: image).resizable().scaledToFill()
@@ -129,22 +133,151 @@ struct PlantLogPage: View {
                     .foregroundStyle(DesignColor.secondaryInk)
                     .padding(.top, 2)
             }
-            if let guide = guide(plant.speciesName, key: plant.candidateList.first { $0.name == plant.speciesName }?.key) {
-                Button { openPlant(sheet(guide, plant)) } label: {
-                    Label("About this plant", systemImage: "leaf").frame(minHeight: 28)
-                }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .tint(DesignColor.ink)
-                .foregroundStyle(Color(uiColor: .systemBackground))
-                .padding(.top, 8)
-                .accessibilityIdentifier("plant-log-about")
-            } else if plant.speciesName != nil, library.catalog != nil {
-                Text("Not in the Understorey Network guide")
-                    .font(.footnote)
-                    .foregroundStyle(DesignColor.secondaryInk)
-                    .padding(.top, 2)
+        }
+    }
+
+    // MARK: The label
+
+    private func label(_ plant: LoggedPlant) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                names(plant).frame(maxWidth: .infinity, alignment: .leading)
+                spot(plant)
             }
+            Rectangle().fill(DesignColor.ink).frame(height: 0.5)
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                if let code = community { row("Growing in") { grownIn(plant, code) } }
+                row("Place") {
+                    if plant.lat == nil {
+                        Text("Not known: the photo doesn’t say").accessibilityIdentifier("plant-log-no-place")
+                    } else {
+                        Text(plant.placeName.line.isEmpty ? "On the map" : plant.placeName.line)
+                        if let how = PlantLogText.how(plant) { small(how.prefix(1).uppercased() + how.dropFirst()) }
+                    }
+                }
+                row("Date") { Text(PlantLogText.when(plant)).monospacedDigit() }
+                row("Named by") {
+                    Text(PlantVerdictText.namedBy(plant)).accessibilityIdentifier("plant-log-verdict")
+                }
+            }
+        }
+        .padding(14)
+        .background(Color(uiColor: .systemBackground))
+        // printed matter: square corners, one ruled line
+        .overlay { Rectangle().strokeBorder(DesignColor.ink, lineWidth: 1) }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func row(_ title: String, @ViewBuilder value: () -> some View) -> some View {
+        GridRow(alignment: .firstTextBaseline) {
+            Text(title).foregroundStyle(DesignColor.secondaryInk).fixedSize()
+            VStack(alignment: .leading, spacing: 2, content: value)
+                .foregroundStyle(DesignColor.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(.subheadline)
+    }
+
+    private func small(_ text: String) -> some View {
+        Text(text).font(.footnote).monospacedDigit().foregroundStyle(DesignColor.secondaryInk)
+    }
+
+    @ViewBuilder private func grownIn(_ plant: LoggedPlant, _ code: String) -> some View {
+        let known = model.communities[code]
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            KeyBox(hex: known?.color, opacity: 1, width: 21, height: 14)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
+            Text(BotanicalNames.attributed(known.map { Community.stripCodePrefix($0.name) } ?? code))
+                .fontDesign(.serif)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("plant-log-community")
+        // most mapped patches are ~100 m across: say so rather than name
+        // the neighbour with confidence
+        if let accuracy = plant.accuracy, accuracy > 50 {
+            small("The position is rough: it may have been a community next to this one.")
+        }
+    }
+
+    /// The label's corner: the vegetation round the spot, a tap away from
+    /// the map itself; without a place, the way to set one.
+    @ViewBuilder private func spot(_ plant: LoggedPlant) -> some View {
+        let size = CGSize(width: 96, height: 72)
+        if let lat = plant.lat, let lon = plant.lon {
+            // (the map is Tasmania's)
+            if plant.isInTasmania {
+                // ~10 m is plenty, and one picture for a spot
+                let subject = ThumbnailSubject.spot(latitude: (lat * 1e4).rounded() / 1e4, longitude: (lon * 1e4).rounded() / 1e4)
+                Button { model.showPlant(plantID) } label: {
+                    Rectangle().fill(.fill.tertiary)
+                        .frame(width: size.width, height: size.height)
+                        .overlay {
+                            if let image = thumbnails.image(subject, state: .default, data: model.data, scale: scale) {
+                                Image(uiImage: image).resizable().scaledToFill()
+                            }
+                        }
+                        .clipped()
+                        .overlay { PlantMark(side: 16) }
+                        .overlay { Rectangle().strokeBorder(DesignColor.keyline, lineWidth: 0.5) }
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .hoverEffect(.highlight)
+                .accessibilityLabel("Show on map")
+                .accessibilityIdentifier("plant-log-show")
+                .task(id: SpotKey(subject: subject, data: model.data)) {
+                    await thumbnails.load(subject, current: .default, data: model.data, tables: model.tables, scale: scale)
+                }
+            }
+        } else {
+            Button { model.startPlacingPlant(plantID) } label: {
+                VStack(spacing: 4) {
+                    Image(systemName: "mappin.and.ellipse")
+                    Text("Set place").font(.footnote.weight(.semibold))
+                }
+                .foregroundStyle(DesignColor.ink)
+                .frame(width: size.width, height: size.height)
+                .overlay { Rectangle().strokeBorder(DesignColor.keyline, style: StrokeStyle(lineWidth: 1, dash: [4, 3])) }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .hoverEffect(.highlight)
+            .accessibilityLabel("Set the place on the map")
+            .accessibilityIdentifier("plant-log-set-place")
+        }
+    }
+
+    private struct SpotKey: Equatable {
+        let subject: ThumbnailSubject
+        let data: DataLocation
+    }
+
+    // MARK: The guide
+
+    @ViewBuilder private func about(_ plant: LoggedPlant) -> some View {
+        if let guide = guide(plant.speciesName, key: plant.candidateList.first { $0.name == plant.speciesName }?.key) {
+            Button { openPlant(sheet(guide, plant)) } label: {
+                HStack {
+                    Text("About this plant").foregroundStyle(DesignColor.ink)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(DesignColor.secondaryInk)
+                }
+                .frame(minHeight: 48)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .hoverEffect(.highlight)
+            .overlay(alignment: .top) { Divider() }
+            .overlay(alignment: .bottom) { Divider() }
+            .accessibilityIdentifier("plant-log-about")
+        } else if plant.speciesName != nil, library.catalog != nil {
+            Text("Not in the Understorey Network guide")
+                .font(.footnote)
+                .foregroundStyle(DesignColor.secondaryInk)
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .overlay(alignment: .top) { Divider() }
+                .overlay(alignment: .bottom) { Divider() }
         }
     }
 
@@ -157,95 +290,47 @@ struct PlantLogPage: View {
 
     private func sheet(_ guide: Plant, _ plant: LoggedPlant) -> PlantLogSheet {
         // the sheet's records and mini-map are Tasmania's
-        let here = Self.inTasmania(plant)
+        let here = plant.isInTasmania
         return PlantLogSheet(id: guide.id, key: guide.species ?? guide.name, latitude: here ? plant.lat : nil, longitude: here ? plant.lon : nil)
     }
-
-    private static func inTasmania(_ plant: LoggedPlant) -> Bool { plant.isInTasmania }
 
     // MARK: Is it right?
 
     private func verdict(_ plant: LoggedPlant) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(PlantVerdictText.title(plant))
-                .font(.headline)
-                .foregroundStyle(DesignColor.ink)
-            Text(PlantVerdictText.line(plant))
-                .font(.subheadline)
-                .foregroundStyle(DesignColor.secondaryInk)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("plant-log-verdict")
-            HStack(spacing: 8) {
-                switch (plant.verdictKind, plant.answerKind) {
-                case (.open, .species):
-                    GetButton(title: "Yes, that’s it") { store.setPlantVerdict(plant, right: true) }
-                        .accessibilityIdentifier("plant-log-right")
-                    GetButton(title: "Something else") { model.plantNaming = true }
-                        .accessibilityIdentifier("plant-log-other")
-                case (.open, _):
-                    GetButton(title: "Name it") { model.plantNaming = true }
-                        .accessibilityIdentifier("plant-log-other")
-                default:
-                    GetButton(title: "Change") { model.plantNaming = true }
-                        .accessibilityIdentifier("plant-log-other")
-                    GetButton(title: "Not sure after all") { store.setPlantVerdict(plant, right: false) }
-                }
+        HStack(spacing: 24) {
+            switch (plant.verdictKind, plant.answerKind) {
+            case (.open, .species):
+                LabelAction(title: "Yes, that’s it") { store.setPlantVerdict(plant, right: true) }
+                    .accessibilityIdentifier("plant-log-right")
+                LabelAction(title: "Something else") { model.plantNaming = true }
+                    .accessibilityIdentifier("plant-log-other")
+            case (.open, _):
+                LabelAction(title: "Name it") { model.plantNaming = true }
+                    .accessibilityIdentifier("plant-log-other")
+            default:
+                LabelAction(title: "Change the name") { model.plantNaming = true }
+                    .accessibilityIdentifier("plant-log-other")
+                LabelAction(title: "Not sure after all") { store.setPlantVerdict(plant, right: false) }
             }
         }
     }
 
-    // MARK: Where it grew
+    /// Words, not a capsule: the label is the page's picture.
+    private struct LabelAction: View {
+        let title: String
+        let action: () -> Void
 
-    private func whereItGrew(_ plant: LoggedPlant) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Where it grew").font(.headline).foregroundStyle(DesignColor.ink)
-            if let code = community {
-                let known = model.communities[code]
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    KeyBox(hex: known?.color, opacity: 1)
-                        .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
-                    CodeText(code: code)
-                    Text(BotanicalNames.attributed(known.map { Community.stripCodePrefix($0.name) } ?? code))
-                        .fontDesign(.serif)
-                        .foregroundStyle(DesignColor.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("plant-log-community")
-                // most mapped patches are ~100 m across: say so rather than
-                // name the neighbour with confidence
-                if let accuracy = plant.accuracy, accuracy > 50 {
-                    Text("The position is rough, so it may have grown in a community next to this one.")
-                        .font(.footnote)
-                        .foregroundStyle(DesignColor.secondaryInk)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+        var body: some View {
+            Button(action: action) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .underline()
+                    .foregroundStyle(DesignColor.ink)
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                if plant.lat == nil {
-                    Text("Place unknown: the photo doesn’t say where it was taken.")
-                        .accessibilityIdentifier("plant-log-no-place")
-                } else if !plant.placeName.line.isEmpty {
-                    Text(plant.placeName.line)
-                }
-                Text(PlantLogText.whenAndHow(plant)).monospacedDigit()
-            }
-            .font(.subheadline)
-            .foregroundStyle(DesignColor.secondaryInk)
-            .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
-                if plant.lat != nil {
-                    // (the map is Tasmania's)
-                    if Self.inTasmania(plant) {
-                        GetButton(title: "Show on map") { model.showPlant(plantID) }
-                            .accessibilityIdentifier("plant-log-show")
-                    }
-                    GetButton(title: "Move") { model.startPlacingPlant(plantID) }
-                } else {
-                    GetButton(title: "Set on the map") { model.startPlacingPlant(plantID) }
-                        .accessibilityIdentifier("plant-log-set-place")
-                }
-            }
+            .buttonStyle(.plain)
+            .hoverEffect(.highlight)
         }
     }
 
@@ -274,10 +359,9 @@ struct PlantLogPage: View {
                   prompt: Text("Add a note").foregroundStyle(DesignColor.secondaryInk), axis: .vertical)
             .font(.body)
             .foregroundStyle(DesignColor.ink)
-            .lineLimit(2 ... 12)
+            .lineLimit(1 ... 12)
             .focused($noteFocused)
-            .padding(12)
-            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(DesignColor.keyline, lineWidth: 0.5) }
+            .padding(.vertical, 12)
             .accessibilityIdentifier("plant-log-note")
     }
 
@@ -369,25 +453,20 @@ private struct LoggedCandidateRow: View {
     }
 }
 
-/// The "Is it right?" section's words. IzzyMap's own answer stays in sight
+/// Who named it: the label's last line. IzzyMap's own answer stays in sight
 /// whatever she decides.
 enum PlantVerdictText {
-    static func title(_ plant: LoggedPlant) -> String {
-        switch plant.verdictKind {
-        case .open: plant.answerKind == .species ? "Is it right?" : "Do you know it?"
-        case .right: "You confirmed it"
-        case .other: "Your name for it"
-        }
-    }
-
-    static func line(_ plant: LoggedPlant) -> String {
+    static func namedBy(_ plant: LoggedPlant) -> String {
         let share = PlantIDResults.percent(plant.p)
-        let said = switch plant.answerKind {
-        case .species: plant.verdictKind == .other ? "IzzyMap said \(plant.name), \(share)." : "IzzyMap said \(share)."
-        case .genus: "IzzyMap named only the genus \(plant.name), \(share)."
-        case .unsure: "IzzyMap wasn’t sure."
+        return switch (plant.verdictKind, plant.answerKind) {
+        case (.right, _): "You and IzzyMap (\(share))"
+        case (.open, .species): "IzzyMap, \(share) sure"
+        case (.open, .genus): "IzzyMap, only the genus (\(share))"
+        case (.open, .unsure): "Nobody yet: IzzyMap wasn’t sure"
+        case (.other, .species): "You. IzzyMap said \(plant.name), \(share)"
+        case (.other, .genus): "You. IzzyMap said the genus \(plant.name), \(share)"
+        case (.other, .unsure): "You. IzzyMap wasn’t sure"
         }
-        return plant.verdictKind == .open && plant.answerKind == .species ? said + " It’s your call." : said
     }
 }
 
@@ -414,7 +493,6 @@ struct PlantTagEditor: View {
     @ViewBuilder private var editor: some View {
         let tags = plant.tagList
         VStack(alignment: .leading, spacing: 4) {
-            Text("Tags").font(.headline).foregroundStyle(DesignColor.ink)
             FlowLayout(spacing: 8, lineSpacing: 0) {
                 ForEach(tags, id: \.self) { tag in
                     Button { store.setPlantTags(plant, tags.filter { $0 != tag }) } label: { TagChip(tag: tag, removes: true) }

@@ -12,7 +12,7 @@ pins' storage and sync, and for options with mock-ups before building.
 | The log opens with | a diary, day by day | a photo wall; one entry per plant |
 | On the map | a mark of its own | as ordinary pins; only when asked |
 | Sorting | tags | projects; both |
-| The plant's page | as drawn | — |
+| The plant's page | as drawn; then, from three layouts, **a specimen label** | the first page; one with a larger map |
 
 Tags instead of projects left the mark without a colour: the mock-up used
 the project's. It is an **ink square with a white leaf** — pins are round
@@ -26,10 +26,14 @@ the map's data colours. Selected: larger, in the selection's red frame.
   and "See all"; Layers ▸ Plant log opens the whole log.
 - **Diary**: a section per day with the day's locality when its plants
   agree; search over names, places, notes and tags; tag chips narrow it.
-- **Page**: photo, name, how often she logged it; "Is it right?" (yes, or
-  another name: IzzyMap's matches, any guide plant, or typed); where it
-  grew (the TASVEG community mapped there, place name, date, how the
-  position is known); note; tags; the other matches as they were offered.
+- **Page**: laid out like a pressed plant on its sheet. Her photo, and over
+  its foot a ruled, square-cornered label: name, how often she logged it,
+  the TASVEG community mapped there, place and how the position is known,
+  date, who named it ("IzzyMap, 97 % sure" / "You and IzzyMap" / "You.
+  IzzyMap said …"), and a small map of the vegetation round the spot (tap:
+  the big map; without a place, "Set place"). Under it "Yes, that's it /
+  Something else", About this plant, note, tags, the other matches as they
+  were offered. Move and Delete are in the … menu.
 - **Map**: marks (Layers ▸ Also show ▸ Plant log), a card, Move / Set on the
   map by one tap.
 - **Recently deleted**: 30 days, as for pins.

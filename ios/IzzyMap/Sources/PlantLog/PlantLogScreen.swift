@@ -387,14 +387,20 @@ nonisolated enum PlantLogText {
 
     /// "19 Dec 2026, 14:12 · GPS ± 5 m", how the date and the place are known.
     static func whenAndHow(_ plant: LoggedPlant) -> String {
-        let when = plant.dateKnown ? PinText.dateTime(plant.takenAt) : "Logged \(PinText.dateTime(plant.createdAt)); the photo has no date"
-        let how: String? = switch plant.placement {
+        [when(plant), how(plant)].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    static func when(_ plant: LoggedPlant) -> String {
+        plant.dateKnown ? PinText.dateTime(plant.takenAt) : "Logged \(PinText.dateTime(plant.createdAt)); the photo has no date"
+    }
+
+    static func how(_ plant: LoggedPlant) -> String? {
+        switch plant.placement {
         case .gps: plant.accuracy.map { "GPS ± \(Int($0.rounded()))\u{00A0}m" } ?? "GPS"
         case .photo: "place from the photo"
         case .map: "set on the map"
         case .unknown: nil
         }
-        return [when, how].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// "You’ve logged it twice. First on 10 Jan 2026."; nil for the only time.

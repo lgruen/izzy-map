@@ -357,7 +357,7 @@ milestones, map-proof results); the design brief and language is
   archive that ships in the app bundle rather than a pack: tiles and unit
   table stay in lock-step and a refresh costs no pack re-download; its URL
   lives in `MapTables.soilsArchive`, not `Archive`/`Pack`; `.gitignore`
-  has an explicit exception). `ios/IzzyMap/Resources/glyphs/` = `Noto Sans {Regular,Bold}/
+  has an explicit exception). `ios/IzzyMap/Resources/glyphs/` = `Noto Sans {Regular,Bold,Italic}/
   0-255.pbf` (`asset://glyphs/{fontstack}/{range}.pbf`). All committed,
   written by the pipeline (facts only — LICENSING.md §1).
 - **Packs (milestone 5, NATIVE_PLAN §2)** — Apple-hosted Background Assets:
@@ -976,7 +976,8 @@ milestones, map-proof results); the design brief and language is
   taken in Identify; a library photo without one is "Place unknown", never
   "where you are now" (which may still rank its suggestions). IzzyMap's
   answer and shares are stored as given and stay visible after she
-  renames a plant.
+  renames a plant. A plant's page is a specimen label over her photo, and
+  the red outline halves its width when zoomed out (Izzy, 2026-12-26).
 - Pins (`docs/PINS_PLAN.md` §4–6 + its "as built" notes; decided with
   Leo/critics 2026-11-24 — don't undo): a pin is labelled on the map only
   with a real title (Latin-1-folded, ≤ 40 chars); an untitled pin is

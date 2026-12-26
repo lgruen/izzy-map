@@ -198,6 +198,12 @@ nonisolated enum StyleBuilder {
     /// the user (2026-11-03, DESIGN.md §4), over the cased ink proposal.
     static let selectionRed = "#FF3B30"
     static let selectionWidth = 3.0
+    /// The outline's width by zoom: half of it from far away, where a unit
+    /// in many pieces would drown in red, the full 3 pt from z14 — Izzy's
+    /// choice (2026-12-26). Rings keep the full width.
+    static var selectionLineWidth: [Any] {
+        ["interpolate", ["linear"], ["zoom"], 11.5, selectionWidth / 2, 14, selectionWidth]
+    }
     /// A selected saved pin's ring: just outside the selected pin's larger
     /// disc (13 pt + 2 pt halo + 0.75 pt keyline, PinPresenter) with the
     /// same 1.25 pt of air as before, at every zoom (the stroke lies outside
@@ -652,7 +658,7 @@ nonisolated enum StyleBuilder {
                 "id": LayerID.selectedFeature, "type": "line", "source": source, "source-layer": overlaySource.layer,
                 "minzoom": idMinZoom(state.overlay), "filter": featureFilter(selection.featureID),
                 "layout": ["line-join": "round"],
-                "paint": ["line-color": selectionRed, "line-width": selectionWidth] as [String: Any],
+                "paint": ["line-color": selectionRed, "line-width": selectionLineWidth] as [String: Any],
             ])
         }
         // … and a tapped tree (or the tap point on a big polygon) in this
@@ -662,7 +668,7 @@ nonisolated enum StyleBuilder {
         let points: [Any] = ["==", ["geometry-type"], "Point"]
         layers.append(["id": LayerID.selectionOutline, "type": "line", "source": SourceID.selection, "filter": polygons,
                        "layout": ["line-join": "round"],
-                       "paint": ["line-color": selectionRed, "line-width": selectionWidth] as [String: Any]])
+                       "paint": ["line-color": selectionRed, "line-width": selectionLineWidth] as [String: Any]])
         // a tree ring (11 pt), the smaller tap ring (`tap` property, 6 pt)
         // or a saved pin's (`pin`): just outside the selected pin's larger
         // disc, drawn under it at every zoom (PinPresenter)

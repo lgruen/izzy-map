@@ -44,7 +44,7 @@ final class PlantLogUITests: XCTestCase {
         XCTAssertTrue(any(app, "plant-log-no-place").exists)
         shot("plant-log-page-new")
         app.buttons["plant-log-right"].tap()
-        XCTAssertTrue(eventually(wait) { app.staticTexts["You confirmed it"].exists })
+        XCTAssertTrue(eventually(wait) { self.any(app, "plant-log-verdict").label.hasPrefix("You and IzzyMap") })
     }
 
     /// Drags the Layers list up by coordinates, as LayersTests does: XCUITest
