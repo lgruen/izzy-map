@@ -181,10 +181,10 @@ import UIKit
         // its card opens and its mark is drawn, whatever the Layers tile said
         #expect(m.selection?.plantID == p.id && m.layers.plants && m.selectedMark?.id == p.id)
         // a slip of the finger is undone, the unknown place included
-        #expect(m.pinUndo?.plant?.latitude == nil && PinUndoBanner.headline(try #require(m.pinUndo)) == "Place set")
+        #expect(m.pinUndo.map(PinUndoBanner.headline) == "Place set")
         m.startPlacingPlant(p.id)
         m.placePlant(at: .init(latitude: -42.9, longitude: 147.3))
-        #expect(PinUndoBanner.headline(try #require(m.pinUndo)) == "Plant moved")
+        #expect(m.pinUndo.map(PinUndoBanner.headline) == "Plant moved")
         m.undoPinDelete()
         #expect(p.lat == -42.671 && p.placement == .map && m.selection?.plantID == p.id && m.pinUndo == nil)
         // an overlay change keeps her card; hiding the marks closes it

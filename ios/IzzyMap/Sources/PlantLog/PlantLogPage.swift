@@ -412,7 +412,7 @@ struct PlantTagEditor: View {
             .onChange(of: scenePhase) { _, phase in if phase != .active, !typed.isEmpty { add(typed) } }
     }
 
-    private var editor: some View {
+    @ViewBuilder private var editor: some View {
         let tags = plant.tagList
         VStack(alignment: .leading, spacing: 4) {
             Text("Tags").font(.headline).foregroundStyle(DesignColor.ink)
