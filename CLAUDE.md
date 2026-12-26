@@ -767,7 +767,12 @@ milestones, map-proof results); the design brief and language is
   and "initializeCloudKitSchema: OK" in the console / Diagnostics "schema
   creation". Then Leo: CloudKit Console → Deploy Schema Changes to
   Production. First run 2026-11-23 on the Mac ("My Mac (Designed for
-  iPad)", `xcodebuild -allowProvisioningUpdates` with the App Store
+  iPad)"; for the plant log 2026-12-26 the same way, with `-pinsInMemory
+  YES` added: nothing else mirrors then, so the step waits until the app is
+  active and runs off the main thread — on a hotspot / in Low Data Mode the
+  blocking form always hits its 30 s limit; `xcodebuild` found the existing
+  profiles, no key needed; the result is in the unified log, "create iCloud
+  schema"; 2026-11: `xcodebuild -allowProvisioningUpdates` with the App Store
   Connect API key — the exact command approved by Leo; macOS opens the
   iOS app only inside its wrapper bundle); deployed 2026-11-24
   (CD_PinProject, CD_SavedPin, CD_PinPhoto, CD_PinPhotoOriginal +

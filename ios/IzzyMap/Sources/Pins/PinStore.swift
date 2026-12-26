@@ -73,7 +73,7 @@ final class PinStore {
     static let saveDelay: Duration = .milliseconds(500)
     static let lastProjectKey = "pinsLastProject"
     static let schema = Schema(PinCloud.modelTypes)
-    private static let logger = Logger(subsystem: "org.gruenschloss.izzymap", category: "Pins")
+    nonisolated private static let logger = Logger(subsystem: "org.gruenschloss.izzymap", category: "Pins")
 
     private var context: ModelContext { container.mainContext }
 
@@ -104,6 +104,26 @@ final class PinStore {
         PinStore(container: makeContainer(url: nil).container, defaults: defaults, now: now)
     }
 
+    #if DEBUG && !targetEnvironment(simulator)
+    nonisolated private static func createSchema() {
+        let text = PinCloudSchema.run()
+        PinSchemaResult.save(text)
+        print("Create iCloud schema (-pinsCreateSchema):\n\(text)")
+        logger.notice("create iCloud schema: \(text, privacy: .public)")
+    }
+
+    /// With `-pinsInMemory YES` no live store mirrors the zone, so the work
+    /// needn't block the launch. It mustn't either on a hotspot or in Low
+    /// Data Mode: iOS holds an inactive app's CloudKit requests back there
+    /// (32 s, measured 2026-12-26) and the schema step gives up after 30.
+    private static func createSchemaOnceActive() {
+        Task {
+            for await _ in NotificationCenter.default.notifications(named: UIApplication.didBecomeActiveNotification).map({ _ in true }) { break }
+            DispatchQueue.global(qos: .userInitiated).async { createSchema() }
+        }
+    }
+    #endif
+
     /// The app's store: Application Support/Pins/Pins.store (`Pins-dev/` in
     /// DEBUG builds, so a development build never mixes with TestFlight's
     /// data); included in backups. DEBUG launch arguments for tests:
@@ -123,10 +143,7 @@ final class PinStore {
         // so a crash in it can't repeat on every launch)
         if UserDefaults.standard.bool(forKey: "pinsCreateSchema") || PinSchemaResult.requested {
             PinSchemaResult.requested = false
-            let text = PinCloudSchema.run()
-            PinSchemaResult.save(text)
-            print("Create iCloud schema (-pinsCreateSchema):\n\(text)")
-            logger.notice("create iCloud schema: \(text, privacy: .public)")
+            if choice.syncs { createSchema() } else { createSchemaOnceActive() }
         }
         #endif
         let opened = makeContainer(url: choice.url, cloudKit: choice.syncs)

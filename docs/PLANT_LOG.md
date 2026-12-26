@@ -37,8 +37,13 @@ the map's data colours. Selected: larger, in the selection's red frame.
 ## Rules
 
 - Place = where the photo was taken. The file's position, or the device's
-  fix (≤ 500 m) for a photo taken in Identify. Otherwise unknown: said, and
+  fix (≤ 500 m, within two minutes of the shutter) for a photo taken in
+  Identify. Otherwise unknown: said, and
   she can set it. Never "where you are now" for a library photo.
+- Move and Set have Undo: a stray tap must not cost a GPS position.
+- One entry per photo: framed and identified again, it updates its entry
+  (note, tags, place and her own name stay).
+- A position rougher than 50 m says the community may be the one next door.
 - Date = the photo's; without one the entry says when it was logged.
 - IzzyMap's answer, share and matches are stored as given, with the model's
   id, and never recomputed.
@@ -56,7 +61,8 @@ the deployed schema is untouched while the log is switched off.
 
 1. The CloudKit schema step (CLAUDE.md, "CloudKit schema change"): a DEBUG
    device build with `-pinsCreateSchema YES`; expect LoggedPlant,
-   LoggedPhoto and LoggedOriginal in the "model:" line.
+   LoggedPhoto and LoggedOriginal in the "model:" line. *Done 2026-12-26 on
+   the Mac (Development environment).*
 2. Leo: CloudKit Console → Deploy Schema Changes to Production.
 3. `Features.plantLog = true` for every build.
 

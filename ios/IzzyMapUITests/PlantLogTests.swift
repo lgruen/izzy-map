@@ -47,13 +47,25 @@ final class PlantLogUITests: XCTestCase {
         XCTAssertTrue(eventually(wait) { app.staticTexts["You confirmed it"].exists })
     }
 
+    /// Drags the Layers list up by coordinates, as LayersTests does: XCUITest
+    /// reports the iPad popover's list with an empty visible frame.
+    @MainActor
+    private func scrollLayers(_ app: XCUIApplication) {
+        let title = app.navigationBars["Layers"]
+        guard title.appears(within: patience(20)) else { return }
+        let bar = title.frame, origin = app.coordinate(withNormalizedOffset: .zero)
+        let bottom = app.windows.firstMatch.frame.maxY - 60
+        origin.withOffset(CGVector(dx: bar.midX, dy: min(bar.maxY + 360, bottom)))
+            .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: bar.midX, dy: bar.maxY + 40)))
+    }
+
     @MainActor
     func testDiaryFilterPageAndTag() throws {
         let app = offlineApp(["-pinsInMemory", "YES", "-debugSeedPlants", "YES", "-stubNetwork", "offline", "-openLayers", "YES"])
         app.launch()
         let wait = patience(20)
         let row = app.buttons["layers-plant-log"]
-        for _ in 0 ..< 6 where !(row.exists && row.isHittable) { app.collectionViews.firstMatch.swipeUp() }
+        for _ in 0 ..< 6 where !(row.exists && row.isHittable) { scrollLayers(app) }
         XCTAssertTrue(eventually(wait) { row.isHittable }, "Layers ▸ Plant log")
         row.tap()
         let scoparia = app.buttons["plant-log-row-Richea scoparia"]
@@ -91,7 +103,7 @@ final class PlantLogUITests: XCTestCase {
         let row = app.buttons["layers-plant-log"]
         XCTAssertTrue(app.navigationBars["Layers"].appears(within: wait))
         shot("plant-log-layers")
-        for _ in 0 ..< 6 where !(row.exists && row.isHittable) { app.collectionViews.firstMatch.swipeUp() }
+        for _ in 0 ..< 6 where !(row.exists && row.isHittable) { scrollLayers(app) }
         row.tap()
         let gunnii = app.buttons["plant-log-row-Nothofagus gunnii"]
         XCTAssertTrue(gunnii.appears(within: wait))
