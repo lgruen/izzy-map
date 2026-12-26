@@ -21,6 +21,9 @@ struct PlantLogPage: View {
     /// The community mapped at its spot (looked up when shown, so it always
     /// speaks for the map on this device).
     @State private var community: String?
+    /// The page's window, whole points: the photo takes about half of it, so
+    /// the label is in sight at once — on the iPad's low sheet too.
+    @State private var window = CGSize.zero
     @FocusState private var noteFocused: Bool
     @Environment(\.displayScale) private var scale
     @Environment(\.horizontalSizeClass) private var widthClass
@@ -33,6 +36,12 @@ struct PlantLogPage: View {
             if let plant = store.plant(plantID) { content(plant) }
         }
         .scrollDismissesKeyboard(.interactively)
+        .onGeometryChange(for: CGSize.self) {
+            CGSize(width: $0.size.width.rounded(), height: $0.size.height.rounded())
+        } action: { size in
+            // the keyboard takes height, never gives it: the photo stays put
+            if size.width != window.width || size.height > window.height { window = size }
+        }
         // as the guide's plant sheet: text fades out under the back button
         .scrollEdgeEffectStyle(.soft, for: .top)
         .navigationTitle("")
@@ -92,7 +101,8 @@ struct PlantLogPage: View {
     private func header(_ plant: LoggedPlant) -> some View {
         // the framed square at once, the whole photo over it when decoded
         Color(uiColor: .tertiarySystemFill)
-            .aspectRatio(widthClass == .regular ? 3 / 2 : 1, contentMode: .fit)
+            .frame(maxWidth: .infinity)
+            .frame(height: min(window.width, (window.height * 0.54).rounded()))
             .overlay {
                 if let image = photo ?? store.plantThumbnail(plant) {
                     Image(uiImage: image).resizable().scaledToFill()
