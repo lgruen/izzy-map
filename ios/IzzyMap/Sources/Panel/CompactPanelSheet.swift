@@ -100,7 +100,7 @@ struct CompactPanelSheet: View {
         }
         // moving a pin: the map is where she taps, the sheet at its glance
         // until the move ends (a field losing focus restores nothing)
-        .onChange(of: model.movingPin ?? model.movingPlant) { _, id in
+        .onChange(of: model.movingMark) { _, id in
             if id != nil {
                 detentBeforeEditing = nil
                 detent = fitDetent

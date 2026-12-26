@@ -53,7 +53,7 @@ final class PlantLogUITests: XCTestCase {
         app.launch()
         let wait = patience(20)
         let row = app.buttons["layers-plant-log"]
-        for _ in 0 ..< 6 where !(row.exists && row.isHittable) { app.swipeUp() }
+        for _ in 0 ..< 6 where !(row.exists && row.isHittable) { app.collectionViews.firstMatch.swipeUp() }
         XCTAssertTrue(eventually(wait) { row.isHittable }, "Layers ▸ Plant log")
         row.tap()
         let scoparia = app.buttons["plant-log-row-Richea scoparia"]
@@ -76,5 +76,41 @@ final class PlantLogUITests: XCTestCase {
         field.typeText("prickly\n")
         XCTAssertTrue(app.buttons["plant-tag-prickly"].appears(within: wait))
         shot("plant-log-page-tags")
+    }
+
+    /// With the developer's map packs: the community mapped at the spot,
+    /// "Show on map" → the mark and its card, and Move by a tap.
+    @MainActor
+    func testCommunityMapCardAndMove() throws {
+        try XCTSkipUnless(StatesTests.hasPacks, "no local packs")
+        let app = offlineApp(["-pinsInMemory", "YES", "-debugSeedPlants", "YES", "-debugSeedPins", "6", "-stubNetwork", "offline",
+                              "-openLayers", "YES", "-layerState", StatesTests.hex("{}"),
+                              "-dataDir", StatesTests.dataDir.path(percentEncoded: false)])
+        app.launch()
+        let wait = patience(30)
+        let row = app.buttons["layers-plant-log"]
+        XCTAssertTrue(app.navigationBars["Layers"].appears(within: wait))
+        shot("plant-log-layers")
+        for _ in 0 ..< 6 where !(row.exists && row.isHittable) { app.collectionViews.firstMatch.swipeUp() }
+        row.tap()
+        let gunnii = app.buttons["plant-log-row-Nothofagus gunnii"]
+        XCTAssertTrue(gunnii.appears(within: wait))
+        gunnii.tap()
+        XCTAssertTrue(any(app, "plant-log-community").appears(within: wait), "the community at the spot")
+        shot("plant-log-community")
+        app.buttons["plant-log-show"].tap()
+        let card = any(app, "plant-card")
+        XCTAssertTrue(card.appears(within: wait), "its card on the map")
+        let map = any(app, "map")
+        XCTAssertTrue(eventually(wait) { map.value as? String == "idle" })
+        sleep(1)
+        shot("plant-log-map-card")
+        app.buttons["plant-card-move"].tap()
+        XCTAssertTrue(any(app, "pin-move-bar").appears(within: wait))
+        shot("plant-log-move")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.3)).tap()
+        XCTAssertTrue(eventually(wait) { !self.any(app, "pin-move-bar").exists && card.exists }, "placed, its card open again")
+        sleep(2)
+        shot("plant-log-moved")
     }
 }

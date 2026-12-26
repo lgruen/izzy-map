@@ -8,10 +8,11 @@ analytics, and the app has no server of its own.
 ## What stays on the device
 
 - **Location** is used to show where you are on the map and to place a pin
-  at your position. Apart from the position saved with a pin or a pin
-  photo (see Pins below), it is not sent anywhere.
+  at your position. Apart from the position saved with a pin, a pin photo
+  or a logged plant (see below), it is not sent anywhere.
 - **Plant identification** runs on the device. Photos you identify are not
-  uploaded.
+  uploaded, and nothing is kept unless you tap "Keep in my plant log"
+  (see Plant log below).
 - Map layers, search and the plant, tree and soil tables work offline from
   data stored on the device.
 
@@ -42,6 +43,15 @@ carry.
 Exporting pins as a Word file ("Share file") hands the file to the system
 share sheet; it goes wherever you send it. Photos in an exported document
 carry no metadata (no position or date inside the image files).
+
+## Plant log
+
+A plant you keep holds the photo (as you took or chose it, with whatever
+date and position the file carries), when and where it was taken, the
+suggested names, and the name, note and tags you give it. It is stored and
+synced exactly like pins: on the device and in your own private iCloud
+database, nowhere else. A photo without a position is kept without one.
+Deleting works like pins too: 30 days in the log's own "Recently deleted".
 
 ## Export to Google Docs
 

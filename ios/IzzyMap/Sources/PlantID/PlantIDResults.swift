@@ -261,7 +261,8 @@ struct PlantIDResults: View {
     /// Nothing is kept unless she asks for it here.
     @ViewBuilder private var keepInLog: some View {
         if let log = model.plantLog {
-            KeepInLogRow(state: session.logState) { session.keepInLog(log, plant: plant) } open: { open(.logged($0)) }
+            KeepInLogRow(state: session.logState(in: log), updates: session.loggedID.flatMap(log.plant) != nil,
+                         unavailable: log.openFailed) { session.keepInLog(log, plant: plant) } open: { open(.logged($0)) }
         }
     }
 
@@ -294,7 +295,7 @@ struct PlantIDResults: View {
                 .foregroundStyle(DesignColor.ink)
                 .accessibilityAddTraits(.isHeader)
             ForEach(Array(genera.enumerated()), id: \.element.id) { i, g in
-                GenusBar(share: g, labels: session.labels, threshold: result.ladder.genus, showsThreshold: i == 0)
+                GenusBar(share: g, labels: session.resultLabels, threshold: result.ladder.genus, showsThreshold: i == 0)
             }
             Text(ladderCaption)
                 .font(.caption)

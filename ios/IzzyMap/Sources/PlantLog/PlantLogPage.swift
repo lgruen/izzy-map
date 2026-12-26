@@ -16,7 +16,6 @@ struct PlantLogPage: View {
     @State private var photo: UIImage?
     @State private var viewerID = UUID()
     @State private var viewerPage = 0
-    @State private var naming = false
     /// The community mapped at its spot (looked up when shown, so it always
     /// speaks for the map on this device).
     @State private var community: String?
@@ -34,8 +33,8 @@ struct PlantLogPage: View {
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { if let plant = store.plant(plantID) { tools(plant) } }
-        .sheet(isPresented: $naming) {
-            if let plant = store.plant(plantID) { PlantNamePicker(store: store, plant: plant) { naming = false } }
+        .sheet(isPresented: Binding(get: { model.plantNaming }, set: { model.plantNaming = $0 })) {
+            if let plant = store.plant(plantID) { PlantNamePicker(store: store, plant: plant) { model.plantNaming = false } }
         }
         .fullScreenCover(isPresented: Binding(
             get: { model.photoViewer == viewerID },
@@ -54,7 +53,12 @@ struct PlantLogPage: View {
             withAnimation(.easeOut(duration: 0.2)) { photo = image }
         }
         .onChange(of: store.plant(plantID) == nil) { _, missing in if missing { gone() } }
-        .onDisappear { store.flush() }
+        // (opened for a plant deleted since: straight back)
+        .onAppear { if store.plant(plantID) == nil { gone() } }
+        .onDisappear {
+            model.plantNaming = false
+            store.flush()
+        }
         .accessibilityIdentifier("plant-log-page")
     }
 
@@ -123,7 +127,7 @@ struct PlantLogPage: View {
                     .foregroundStyle(DesignColor.secondaryInk)
                     .padding(.top, 2)
             }
-            if let guide = guide(plant.speciesName) {
+            if let guide = guide(plant.speciesName, key: plant.candidateList.first { $0.name == plant.speciesName }?.key) {
                 Button { openPlant(sheet(guide, plant)) } label: {
                     Label("About this plant", systemImage: "leaf").frame(minHeight: 28)
                 }
@@ -145,11 +149,19 @@ struct PlantLogPage: View {
     /// The guide's profile for a name: its own, else its species'.
     private func guide(_ name: String?, key: String? = nil) -> Plant? {
         guard let catalog = library.catalog, let name else { return nil }
-        return key.flatMap(catalog.plant(for:)) ?? catalog.plants.first { $0.name == name } ?? catalog.plant(for: name)
+        // (the key: the identifier's own match, whatever the spelling)
+        return catalog.plants.first { $0.name == name } ?? key.flatMap { catalog.plant(for: $0) } ?? catalog.plant(for: name)
     }
 
     private func sheet(_ guide: Plant, _ plant: LoggedPlant) -> PlantLogSheet {
-        PlantLogSheet(id: guide.id, key: guide.species ?? guide.name, latitude: plant.lat, longitude: plant.lon)
+        // the sheet's records and mini-map are Tasmania's
+        let here = Self.inTasmania(plant)
+        return PlantLogSheet(id: guide.id, key: guide.species ?? guide.name, latitude: here ? plant.lat : nil, longitude: here ? plant.lon : nil)
+    }
+
+    private static func inTasmania(_ plant: LoggedPlant) -> Bool {
+        guard let lat = plant.lat, let lon = plant.lon else { return false }
+        return PlantIDModel.inTasmania(GeoPoint(longitude: lon, latitude: lat))
     }
 
     // MARK: Is it right?
@@ -169,13 +181,13 @@ struct PlantLogPage: View {
                 case (.open, .species):
                     GetButton(title: "Yes, that’s it") { store.setPlantVerdict(plant, right: true) }
                         .accessibilityIdentifier("plant-log-right")
-                    GetButton(title: "Something else") { naming = true }
+                    GetButton(title: "Something else") { model.plantNaming = true }
                         .accessibilityIdentifier("plant-log-other")
                 case (.open, _):
-                    GetButton(title: "Name it") { naming = true }
+                    GetButton(title: "Name it") { model.plantNaming = true }
                         .accessibilityIdentifier("plant-log-other")
                 default:
-                    GetButton(title: "Change") { naming = true }
+                    GetButton(title: "Change") { model.plantNaming = true }
                         .accessibilityIdentifier("plant-log-other")
                     GetButton(title: "Not sure after all") { store.setPlantVerdict(plant, right: false) }
                 }
@@ -201,6 +213,14 @@ struct PlantLogPage: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("plant-log-community")
+                // most mapped patches are ~100 m across: say so rather than
+                // name the neighbour with confidence
+                if let accuracy = plant.accuracy, accuracy > 50 {
+                    Text("The position is rough, so it may have grown in a community next to this one.")
+                        .font(.footnote)
+                        .foregroundStyle(DesignColor.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             VStack(alignment: .leading, spacing: 2) {
                 if plant.lat == nil {
@@ -216,8 +236,11 @@ struct PlantLogPage: View {
             .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 if plant.lat != nil {
-                    GetButton(title: "Show on map") { model.showPlant(plantID) }
-                        .accessibilityIdentifier("plant-log-show")
+                    // (the map is Tasmania's)
+                    if Self.inTasmania(plant) {
+                        GetButton(title: "Show on map") { model.showPlant(plantID) }
+                            .accessibilityIdentifier("plant-log-show")
+                    }
                     GetButton(title: "Move") { model.startPlacingPlant(plantID) }
                 } else {
                     GetButton(title: "Set on the map") { model.startPlacingPlant(plantID) }
@@ -379,8 +402,17 @@ struct PlantTagEditor: View {
     @State private var adding = false
     @State private var typed = ""
     @FocusState private var focused: Bool
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        editor
+            // going back, swiping the sheet away, leaving the app: what was
+            // typed is kept
+            .onDisappear { if !typed.isEmpty { add(typed) } }
+            .onChange(of: scenePhase) { _, phase in if phase != .active, !typed.isEmpty { add(typed) } }
+    }
+
+    private var editor: some View {
         let tags = plant.tagList
         VStack(alignment: .leading, spacing: 4) {
             Text("Tags").font(.headline).foregroundStyle(DesignColor.ink)
@@ -437,6 +469,8 @@ struct PlantTagEditor: View {
     }
 
     private func add(_ text: String) {
+        // (deleted meanwhile: nothing to tag)
+        guard store.plant(plant.id) != nil else { return }
         store.setPlantTags(plant, PlantTags.adding(text, to: plant.tagList))
         typed = ""
         adding = false

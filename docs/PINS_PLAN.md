@@ -34,6 +34,9 @@ unverified — proven by a spike before the milestone that depends on it.
   `PinPhoto` — "Pin" alone already means the search-result marker
   (`SearchModel.Pin`, `SearchPinView`).
 
+(The plant log — `docs/PLANT_LOG.md`, 2026-12-26 — keeps its own records in
+this store, with tags; pins still have none.)
+
 Not in v1: tags; sharing with another Apple ID; a snapshot of what the maps
 say at the pin (vegetation community, geology, soil unit); "save as pin"
 from a search result or a plant identification; a map image in the export

@@ -316,7 +316,7 @@ nonisolated enum PinSyncText {
 
     /// Storage's Pins footer: where her pins are kept, as the status says.
     static func storageFooter(_ status: PinSyncStatus, now: Date, device: String) -> String {
-        let base = "Your pins, notes, photos and projects, kept on this \(device) and in its backups"
+        let base = "Your pins, notes, photos and projects\(Features.plantLog ? ", and your plant log," : ",") kept on this \(device) and in its backups"
         switch status {
         case .localOnly: return base + "."
         case .synced: return base + ", and synced with your iCloud."

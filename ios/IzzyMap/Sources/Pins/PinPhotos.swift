@@ -338,6 +338,9 @@ enum PinThumbnails {
         return c
     }()
 
+    /// The bytes behind `id` changed.
+    static func forget(_ id: UUID) { cache.removeObject(forKey: id.uuidString as NSString) }
+
     static func image(_ photo: PinPhoto) -> UIImage? {
         image(id: photo.id) { photo.thumbnail }
     }

@@ -9,14 +9,14 @@ import XCTest
 final class StatesTests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    private static let dataDir = URL(filePath: #filePath)
+    static let dataDir = URL(filePath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appending(path: "data")
-    private static var hasPacks: Bool {
+    static var hasPacks: Bool {
         FileManager.default.fileExists(atPath: dataDir.appending(path: "tasveg.pmtiles").path(percentEncoded: false))
     }
 
-    private static func hex(_ json: String) -> String {
+    static func hex(_ json: String) -> String {
         "<" + json.utf8.map { String(format: "%02x", $0) }.joined() + ">"
     }
 

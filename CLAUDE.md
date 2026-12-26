@@ -393,6 +393,16 @@ milestones, map-proof results); the design brief and language is
   `Config/Google.xcconfig`, docs/CI.md — none: no Google button).
   `Features.pins` (`Pins/Features.swift`) is the one switch. What leaves
   the device: `docs/PRIVACY.md` (keep it true when pins change).
+- **Plant log** (`docs/PLANT_LOG.md`; `Sources/PlantLog/`) — identified
+  plants she chose to keep, in the pins' store as record types of their own
+  (`LoggedPlant`, `LoggedPhoto`, `LoggedOriginal`; the pin records are
+  untouched): diary by day, tags, a page per plant, an ink leaf square on
+  the map (`PlantMarkPresenter`, runtime layers just below the pins).
+  `Features.plantLog` is ON in DEBUG, OFF in Release until its schema is in
+  CloudKit Production (the schema step below, then flip the switch); off,
+  the store's schema is exactly the pins'. The community at a spot is read
+  from the TASVEG archive at display time (IzzyKit `VectorTile`), place
+  names from the bundled search index (`NearestPlace`), once, at saving.
 - `pipeline/` — data prep (bash/python via uv; tippecanoe/gdal/pmtiles
   from brew). PMTiles to `data/` (gitignored; packaged into
   `data/packs/<id>.aar` by `build_packs.py`); the small tables straight
@@ -953,6 +963,14 @@ milestones, map-proof results); the design brief and language is
   leaf placeholder, never a broken image.
 - Cluster zoom for trees capped at 17 (a CBD cluster never jumps to street
   level).
+- Plant log (Izzy, 2026-12-26 — don't undo): nothing is kept unless she
+  taps "Keep in my plant log"; the log opens as a diary; plants have a map
+  mark of their own; tags, no projects. The place is where the PHOTO was
+  taken — the file's position, or the device's fix only for a photo just
+  taken in Identify; a library photo without one is "Place unknown", never
+  "where you are now" (which may still rank its suggestions). IzzyMap's
+  answer and shares are stored as given and stay visible after she
+  renames a plant.
 - Pins (`docs/PINS_PLAN.md` §4–6 + its "as built" notes; decided with
   Leo/critics 2026-11-24 — don't undo): a pin is labelled on the map only
   with a real title (Latin-1-folded, ≤ 40 chars); an untitled pin is

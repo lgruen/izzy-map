@@ -256,12 +256,17 @@ extension AppModel {
     func placePlant(at coordinate: CLLocationCoordinate2D) {
         guard let id = movingPlant else { return }
         movingPlant = nil
-        guard let log = plantLog, log.plant(id) != nil else { return }
+        guard let log = plantLog, let plant = log.plant(id) else { return }
+        // a slip of the finger must not cost a GPS position: Undo, as for pins
+        let before = PlantSpot(plant: id, latitude: plant.lat, longitude: plant.lon, accuracy: plant.accuracy,
+                               placedBy: plant.placedBy, place: plant.place, area: plant.area)
+        setPinUndo(PinUndo(pin: nil, title: plant.displayName, plant: before, serial: (pinUndo?.serial ?? 0) + 1))
         log.placePlant(id, latitude: coordinate.latitude, longitude: coordinate.longitude)
         pinPlaced()
         selectPlant(id)
     }
 
     /// The next map tap has a job: a pin's or a plant's new spot.
-    var isMovingMark: Bool { movingPin != nil || movingPlant != nil }
+    var movingMark: UUID? { movingPin ?? movingPlant }
+    var isMovingMark: Bool { movingMark != nil }
 }

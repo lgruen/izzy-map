@@ -73,13 +73,34 @@ import UIKit
         let result = PlantIDResult(answer: .notSure, candidates: [], genera: [], usedLocation: true)
         let library = try PlantIDPhoto.decode(PinTestPhoto.jpeg(seed: 1))
         #expect(session.logDraft(photo: library, result: result, plant: { _ in nil }).placement == .unknown)
-        let taken = Date(timeIntervalSinceReferenceDate: 1000)
+        let taken = Date()
         let camera = try PlantIDPhoto.decode(camera: image(), date: taken, fix: here)
         let draft = session.logDraft(photo: camera, result: result, plant: { _ in nil })
         #expect(draft.placement == .gps && draft.latitude == -42.9 && draft.accuracy == 6 && draft.takenAt == taken)
         // a fix too coarse to say where a plant grew is no place
         let coarse = try PlantIDPhoto.decode(camera: image(), date: taken, fix: far)
         #expect(session.logDraft(photo: coarse, result: result, plant: { _ in nil }).latitude == nil)
+        // shot an hour ago, accepted now: today's position isn't its place
+        let earlier = try PlantIDPhoto.decode(camera: image(), date: taken.addingTimeInterval(-3600), fix: here)
+        #expect(session.logDraft(photo: earlier, result: result, plant: { _ in nil }).placement == .unknown)
+        let shutter = PlantIDPhoto.shutterDate(.init(values: ["{Exif}": ["DateTimeOriginal": "2026:12:19 14:12:00", "OffsetTimeOriginal": "+11:00"]]))
+        #expect(shutter == ISO8601DateFormatter().date(from: "2026-12-19T03:12:00Z"))
+    }
+
+    @Test func framedAgainUpdatesTheSameEntry() async throws {
+        let s = store()
+        let p = try await log(waratah(), in: s)
+        s.setPlantNote(p, "By the gate")
+        s.setPlantVerdict(p, right: true)
+        #expect(s.reanswer(p.id, PlantLogDraft(answer: .species, name: "Orites revolutus", p: 0.8), thumbnail: image()))
+        #expect(s.plants.count == 1 && p.displayName == "Orites revolutus" && p.note == "By the gate")
+        #expect(p.verdictKind == .open)
+        let session = PlantIDSession()
+        session.logState = .saved(p.id)
+        #expect(session.logState(in: s) == .saved(p.id))
+        s.deletePlant(p)
+        #expect(session.logState(in: s) == .none)
+        #expect(!s.reanswer(p.id, waratah(), thumbnail: image()))
     }
 
     @Test func herNameWinsAndIzzyMapsStays() async throws {
@@ -159,6 +180,13 @@ import UIKit
         #expect(p.lat == -42.671 && p.placement == .map && m.movingPlant == nil)
         // its card opens and its mark is drawn, whatever the Layers tile said
         #expect(m.selection?.plantID == p.id && m.layers.plants && m.selectedMark?.id == p.id)
+        // a slip of the finger is undone, the unknown place included
+        #expect(m.pinUndo?.plant?.latitude == nil && PinUndoBanner.headline(try #require(m.pinUndo)) == "Place set")
+        m.startPlacingPlant(p.id)
+        m.placePlant(at: .init(latitude: -42.9, longitude: 147.3))
+        #expect(PinUndoBanner.headline(try #require(m.pinUndo)) == "Plant moved")
+        m.undoPinDelete()
+        #expect(p.lat == -42.671 && p.placement == .map && m.selection?.plantID == p.id && m.pinUndo == nil)
         // an overlay change keeps her card; hiding the marks closes it
         m.layers.overlay = .geology
         #expect(m.selection?.plantID == p.id)

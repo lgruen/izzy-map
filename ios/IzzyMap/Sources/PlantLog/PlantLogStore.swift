@@ -29,6 +29,8 @@ nonisolated enum PlantIDSourcePhoto: Sendable {
     /// The camera's image and metadata, when it was taken, and the fix the
     /// map had at that moment.
     case camera(UIImage, metadata: PinStore.CameraMetadata?, date: Date, fix: CLLocation?)
+    /// The same, encoded (`PlantIDSession.encodeCapture`).
+    case captured(PinPhotoImport, date: Date, fix: CLLocation?)
 }
 
 /// The plant log in the pins' store (`PinStore`): the same container, the
@@ -65,6 +67,8 @@ extension PinStore {
                 try PinPhotoPipeline.library(data)
             case let .camera(image, metadata, date, fix):
                 try PinPhotoPipeline.camera(image, metadata: metadata?.values, position: fix.map(PinPhotoPipeline.Position.init), date: date)
+            case let .captured(ready, _, _):
+                ready
             }
             guard let square = Self.squareJPEG(thumbnail) else { throw PinPhotoPipeline.ImportError.encodeFailed }
             return try Self.insertPlant(ready, photo: imported, thumbnail: square, in: container, now: started)
@@ -128,6 +132,26 @@ extension PinStore {
         return await Task.detached(priority: .userInitiated) { index.placeName(longitude: longitude, latitude: latitude) }.value
     }
 
+    /// The same photo framed and identified again: its entry takes the new
+    /// answer and square; her note, tags, place and own name stay.
+    func reanswer(_ id: UUID, _ draft: PlantLogDraft, thumbnail: UIImage) -> Bool {
+        guard let plant = plant(id), let square = Self.squareJPEG(thumbnail) else { return false }
+        // "right" was said of the old answer
+        if plant.verdictKind == .right, plant.name != draft.name { plant.verdict = LoggedPlant.Verdict.open.rawValue }
+        plant.answer = draft.answer.rawValue
+        plant.name = draft.name
+        plant.common = draft.common
+        plant.p = draft.p
+        plant.candidates = LoggedCandidate.encode(draft.candidates)
+        plant.modelID = draft.modelID
+        if let photo = plant.photo {
+            photo.thumbnail = square
+            PinThumbnails.forget(photo.id)
+        }
+        plantTouched(plant)
+        return true
+    }
+
     // MARK: Editing
 
     func setPlantNote(_ plant: LoggedPlant, _ note: String) {
@@ -183,6 +207,18 @@ extension PinStore {
             plant.area = name.area
             plantTouched(plant)
         }
+    }
+
+    /// Undo of `placePlant`.
+    func putBack(_ spot: AppModel.PlantSpot) {
+        guard let plant = plant(spot.plant) else { return }
+        plant.lat = spot.latitude
+        plant.lon = spot.longitude
+        plant.accuracy = spot.accuracy
+        plant.placedBy = spot.placedBy
+        plant.place = spot.place
+        plant.area = spot.area
+        plantTouched(plant)
     }
 
     // MARK: Deleting

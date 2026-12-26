@@ -305,7 +305,7 @@ struct FeatureCard: View {
             let ref = trees?.refs[t.ref]
             return rows([("Address", ref?.address), ("Trees", ref?.trees.map { "\($0)" }),
                          ("Register", t.ref), ("Position", DisplayText.treePosition(code: t.accuracy))])
-        case .soils, .soilsUnmapped, .pin:
+        case .soils, .soilsUnmapped, .pin, .plant:
             // SoilFacts; the unmapped card says it all in its header
             return []
         }

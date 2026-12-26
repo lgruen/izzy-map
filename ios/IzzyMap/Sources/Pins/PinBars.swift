@@ -55,12 +55,13 @@ struct PinUndoBanner: View {
 
     static func headline(_ undo: AppModel.PinUndo) -> String {
         if undo.movedFrom != nil { return "Pin moved" }
+        if let spot = undo.plant { return spot.latitude == nil ? "Place set" : "Plant moved" }
         return undo.project == nil ? "Pin deleted" : "Project deleted"
     }
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: undo.movedFrom == nil ? "trash" : "arrow.up.and.down.and.arrow.left.and.right")
+            Image(systemName: undo.movedFrom == nil && undo.plant == nil ? "trash" : "arrow.up.and.down.and.arrow.left.and.right")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(DesignColor.secondaryInk)
                 .accessibilityHidden(true)

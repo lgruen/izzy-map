@@ -26,7 +26,8 @@ nonisolated struct PlantIDPhoto: Sendable {
     let location: GeoPoint?
     let origin: Origin
     /// The photo as it came in, for the plant log (PlantLog/).
-    let source: PlantIDSourcePhoto
+    /// nil while the log is switched off: nothing to hold on to.
+    var source: PlantIDSourcePhoto?
 
     /// Largest long side kept for identification: a 12 MP photo whole; a
     /// 48 MP one is reduced (its crop still has ≥ 224 px unless she frames
@@ -59,7 +60,7 @@ nonisolated struct PlantIDPhoto: Sendable {
             throw DecodeError.notAnImage
         }
         guard let shown = thumbnail(src, displayPixels) else { throw DecodeError.notAnImage }
-        return PlantIDPhoto(pixels: pixels, display: UIImage(cgImage: shown), location: gps(props), origin: origin, source: .file(data))
+        return PlantIDPhoto(pixels: pixels, display: UIImage(cgImage: shown), location: gps(props), origin: origin, source: Features.plantLog ? .file(data) : nil)
     }
 
     /// A camera capture (UIImagePickerController): the image is upright
@@ -78,7 +79,15 @@ nonisolated struct PlantIDPhoto: Sendable {
             return f
         }()).image { _ in image.draw(in: CGRect(origin: .zero, size: fit(image.size, displayPixels))) }
         return PlantIDPhoto(pixels: raw, display: display, location: nil, origin: .camera,
-                            source: .camera(image, metadata: metadata, date: date, fix: fix))
+                            source: Features.plantLog ? .camera(image, metadata: metadata, date: date, fix: fix) : nil)
+    }
+
+    /// When the shutter went, by the capture's own metadata: "Use Photo" may
+    /// be tapped much later, somewhere else.
+    static func shutterDate(_ metadata: PinStore.CameraMetadata?) -> Date? {
+        metadata.flatMap { m in
+            PinPhotoPipeline.captureDate(Dictionary(uniqueKeysWithValues: m.values.map { ($0.key as CFString, $0.value) }))
+        }
     }
 
     static func fit(_ size: CGSize, _ limit: Int) -> CGSize {

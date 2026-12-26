@@ -45,7 +45,9 @@ struct PlantLogScreen: View {
                     }
                 }
         }
-        .modalEscape(model, depth: path.count) { if !path.isEmpty { path.removeLast() } }
+        .modalEscape(model, depth: path.count + (model.plantNaming ? 1 : 0)) {
+            if model.plantNaming { model.plantNaming = false } else if !path.isEmpty { path.removeLast() }
+        }
         .onAppear {
             guard let id = model.plantLogTarget else { return }
             model.plantLogTarget = nil
@@ -110,7 +112,7 @@ struct PlantLogList: View {
                 }
                 ForEach(PlantDiary.days(shown, date: \.takenAt, area: \.area), id: \.date) { day in
                     Section {
-                        ForEach(day.items) { plant in
+                        ForEach(day.items, id: \.id) { plant in
                             Button { open(plant.id) } label: { PlantLogRow(store: store, plant: plant) }
                                 .buttonStyle(.plain)
                                 .hoverEffect(.highlight)
@@ -312,7 +314,7 @@ struct PlantLogDeleted: View {
                         .font(.subheadline)
                         .foregroundStyle(DesignColor.secondaryInk)
                 }
-                ForEach(plants) { plant in
+                ForEach(plants, id: \.id) { plant in
                     HStack(spacing: 10) {
                         PlantLogThumb(store: store, plant: plant, side: 44)
                         VStack(alignment: .leading, spacing: 2) {

@@ -92,10 +92,10 @@ targets:
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: >-
           IzzyMap shows where you are on the map and can follow you as you
           walk, ranks plant suggestions by what is recorded nearby, and saves
-          your position with a pin or photo when you add one.
+          your position with a pin, a photo or a plant when you keep one.
         INFOPLIST_KEY_NSCameraUsageDescription: >-
           IzzyMap identifies a plant from a photo you take, and adds the
-          photos you take to your pins.
+          photos you take to your pins and your plant log.
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: >-
           UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft
           UIInterfaceOrientationLandscapeRight

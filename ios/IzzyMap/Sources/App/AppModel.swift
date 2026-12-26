@@ -683,6 +683,8 @@ final class AppModel {
     var movingPlant: UUID? {
         didSet { if movingPlant != nil { cancelPendingPin() } }
     }
+    /// The log's "What is it?" picker is up (Escape closes it first).
+    var plantNaming = false
     /// The plant the log opens at (a card's "Open in plant log").
     @ObservationIgnored var plantLogTarget: UUID?
     /// A new pin's card opens with its title field focused (long-press).
@@ -807,7 +809,21 @@ final class AppModel {
         var pinCount = 0
         /// A move, not a delete: where the pin was, and how it was placed.
         var movedFrom: PinSpot? = nil
+        /// A logged plant's place set or moved: what it was (PlantLog/).
+        var plant: PlantSpot? = nil
         let serial: Int
+    }
+
+    /// A logged plant's place as it was before a tap changed it.
+    nonisolated struct PlantSpot: Equatable, Sendable {
+        let plant: UUID
+        let latitude: Double?
+        let longitude: Double?
+        let accuracy: Double?
+        /// `LoggedPlant.Placement` raw value.
+        let placedBy: String
+        let place: String
+        let area: String
     }
 
     /// A pin's position as placed (what Undo of a move puts back).

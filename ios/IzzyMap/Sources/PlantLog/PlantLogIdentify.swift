@@ -7,25 +7,41 @@ import SwiftUI
 nonisolated enum PlantLogState: Equatable, Sendable {
     case none, saving, saved(UUID)
     case failed(String)
+
+    var failed: Bool { if case .failed = self { true } else { false } }
 }
 
 extension PlantIDSession {
     /// Keeps the answer on screen. The write belongs to the store: it
     /// finishes even when Identify closes right after the tap.
     func keepInLog(_ store: PinStore, plant: @escaping (Int) -> Plant?) {
-        guard let photo, let result, let square = cropImage, logState != .saving else { return }
-        if case .saved = logState { return }
+        guard let photo, let source = photo.source, let result, let square = cropImage, !store.openFailed,
+              logState(in: store) == .none || logState.failed else { return }
         let draft = logDraft(photo: photo, result: result, plant: plant)
         logState = .saving
-        let serial = resultCount
-        Task {
-            let outcome: PlantLogState
-            do { outcome = .saved(try await store.logPlant(draft, photo: photo.source, thumbnail: square)) } catch {
-                outcome = .failed(error.localizedDescription)
+        let serial = resultCount, display = photo.display, before = keepTask
+        let task = Task { () -> PlantLogState in
+            // this photo has an entry (or is getting one): it follows
+            if let before, case let .saved(id) = await before.value, store.plant(id) != nil {
+                return store.reanswer(id, draft, thumbnail: square) ? .saved(id) : .failed("Try again.")
             }
+            do { return .saved(try await store.logPlant(draft, photo: source, thumbnail: square)) } catch {
+                return .failed(error.localizedDescription)
+            }
+        }
+        keepTask = task
+        Task {
+            let outcome = await task.value
+            if case let .saved(id) = outcome, self.photo?.display === display { loggedID = id }
             // another photo or another answer meanwhile: its own state stands
             if resultCount == serial, logState == .saving { logState = outcome }
         }
+    }
+
+    /// The state to show: an entry deleted since is not "in your log".
+    func logState(in store: PinStore) -> PlantLogState {
+        if case let .saved(id) = logState, store.plant(id) == nil { return .none }
+        return logState
     }
 
     /// The answer as a log entry. The place is where the PHOTO was taken:
@@ -35,15 +51,15 @@ extension PlantIDSession {
     func logDraft(photo: PlantIDPhoto, result: PlantIDResult, plant: (Int) -> Plant?) -> PlantLogDraft {
         var d = PlantLogDraft()
         switch photo.source {
-        case .file:
+        case .file?, nil:
             if let at = photo.location {
                 d.latitude = at.latitude
                 d.longitude = at.longitude
                 d.placement = .photo
             }
-        case let .camera(_, _, date, fix):
+        case let .camera(_, _, date, fix)?, let .captured(_, date, fix)?:
             d.takenAt = date
-            if let fix = [fix, locatedFix].compactMap({ $0 }).first(where: Self.names) {
+            if let fix = [fix, locatedFix].compactMap({ $0 }).first(where: { Self.names($0, at: date) }) {
                 d.latitude = fix.coordinate.latitude
                 d.longitude = fix.coordinate.longitude
                 d.accuracy = fix.horizontalAccuracy
@@ -74,21 +90,33 @@ extension PlantIDSession {
         return d
     }
 
-    /// Accurate enough to say where a plant grew (a pin's own rule).
-    nonisolated static func names(_ fix: CLLocation) -> Bool {
+    /// Accurate enough to say where a plant grew (a pin's own rule), and
+    /// from when the shutter went: not from where she looked at it later.
+    nonisolated static func names(_ fix: CLLocation, at date: Date) -> Bool {
         fix.horizontalAccuracy >= 0 && fix.horizontalAccuracy <= AppModel.pinMaxAccuracy
+            && abs(fix.timestamp.timeIntervalSince(date)) <= 120
     }
 }
 
 /// Under the answer: "Keep in my plant log", then that it is there.
 struct KeepInLogRow: View {
     let state: PlantLogState
+    /// The photo is in the log already; this answer would replace the old.
+    var updates = false
+    /// The store couldn't be opened: nothing kept now would last.
+    var unavailable = false
     let keep: () -> Void
     let open: (UUID) -> Void
 
     var body: some View {
         Group {
-            switch state {
+            if unavailable {
+                Label("Plants can’t be kept right now: your saved pins and plants couldn’t be opened. Restarting IzzyMap may help.",
+                      systemImage: StateSymbol.failed)
+                    .font(.footnote)
+                    .foregroundStyle(DesignColor.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else { switch state {
             case .none, .saving:
                 button
             case let .saved(id):
@@ -110,7 +138,7 @@ struct KeepInLogRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                     button
                 }
-            }
+            } }
         }
         // a small tap of confirmation: it is safe now
         .sensoryFeedback(.success, trigger: state) { _, new in if case .saved = new { true } else { false } }
@@ -120,7 +148,7 @@ struct KeepInLogRow: View {
         Button(action: keep) {
             HStack(spacing: 8) {
                 if state == .saving { ProgressView().tint(Color(uiColor: .systemBackground)) }
-                Text(state == .saving ? "Keeping…" : "Keep in my plant log")
+                Text(state == .saving ? "Keeping…" : updates ? "Update my plant log" : "Keep in my plant log")
             }
             .frame(maxWidth: .infinity, minHeight: 32)
         }
@@ -155,7 +183,7 @@ struct RecentPlants: View {
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("plant-log-all")
                 }
-                ForEach(store.plants.prefix(2)) { plant in
+                ForEach(Array(store.plants.prefix(2)), id: \.id) { plant in
                     Button { open(plant.id) } label: { PlantLogRow(store: store, plant: plant, showsDate: true) }
                         .buttonStyle(.plain)
                         .hoverEffect(.highlight)

@@ -56,7 +56,9 @@ struct PlantIDView: View {
                 }
         }
         // Escape: plant sheet / credits → the suggestions, then closes
-        .modalEscape(model, depth: path.count) { if !path.isEmpty { path.removeLast() } }
+        .modalEscape(model, depth: path.count + (model.plantNaming ? 1 : 0)) {
+            if model.plantNaming { model.plantNaming = false } else if !path.isEmpty { path.removeLast() }
+        }
         .onAppear {
             PlantIDOpenTiming.appeared()
             session.use(source)
@@ -274,7 +276,9 @@ struct PlantIDCapture: View {
                 showCamera = false
                 session.cameraOpen = false
                 guard let image else { return }
-                let metadata = metadata.map(PinStore.CameraMetadata.init), taken = Date(), at = fix()
+                let metadata = metadata.map(PinStore.CameraMetadata.init)
+                let taken = PlantIDPhoto.shutterDate(metadata) ?? Date()
+                let at = fix().flatMap { PlantIDSession.names($0, at: taken) ? $0 : nil }
                 load { try PlantIDPhoto.decode(camera: image, metadata: metadata, date: taken, fix: at) }
             }
             .ignoresSafeArea()
