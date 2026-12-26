@@ -75,6 +75,7 @@ struct PlantIDResults: View {
                         .frame(width: (width - 32 - 40) * 0.5)
                         VStack(alignment: .leading, spacing: 24) {
                             headline
+                            keepInLog
                             ladder
                             candidates
                             footer
@@ -85,6 +86,7 @@ struct PlantIDResults: View {
                     VStack(alignment: .leading, spacing: 20) {
                         compare(width: width - 32)
                         headline
+                        keepInLog
                         locationLine
                         ladder
                         candidates
@@ -254,6 +256,13 @@ struct PlantIDResults: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("plant-id-answer")
+    }
+
+    /// Nothing is kept unless she asks for it here.
+    @ViewBuilder private var keepInLog: some View {
+        if let log = model.plantLog {
+            KeepInLogRow(state: session.logState) { session.keepInLog(log, plant: plant) } open: { open(.logged($0)) }
+        }
     }
 
     private var locationLine: some View {

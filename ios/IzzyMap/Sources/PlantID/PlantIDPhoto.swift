@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreLocation
 import Foundation
 import ImageIO
 import IzzyKit
@@ -24,6 +25,8 @@ nonisolated struct PlantIDPhoto: Sendable {
     /// From the file's GPS metadata.
     let location: GeoPoint?
     let origin: Origin
+    /// The photo as it came in, for the plant log (PlantLog/).
+    let source: PlantIDSourcePhoto
 
     /// Largest long side kept for identification: a 12 MP photo whole; a
     /// 48 MP one is reduced (its crop still has ≥ 224 px unless she frames
@@ -56,12 +59,15 @@ nonisolated struct PlantIDPhoto: Sendable {
             throw DecodeError.notAnImage
         }
         guard let shown = thumbnail(src, displayPixels) else { throw DecodeError.notAnImage }
-        return PlantIDPhoto(pixels: pixels, display: UIImage(cgImage: shown), location: gps(props), origin: origin)
+        return PlantIDPhoto(pixels: pixels, display: UIImage(cgImage: shown), location: gps(props), origin: origin, source: .file(data))
     }
 
     /// A camera capture (UIImagePickerController): the image is upright
     /// through `imageOrientation`; its metadata has no GPS.
-    static func decode(camera image: UIImage) throws -> PlantIDPhoto {
+    /// `metadata`, `date` and `fix` (where the map had her at that moment)
+    /// go to the plant log with it.
+    static func decode(camera image: UIImage, metadata: PinStore.CameraMetadata? = nil, date: Date = Date(),
+                       fix: CLLocation? = nil) throws -> PlantIDPhoto {
         guard let cg = image.cgImage else { throw DecodeError.notAnImage }
         let o = CGImagePropertyOrientation(image.imageOrientation)
         var raw = rawRGB(cg, limit: maxPixels)
@@ -71,7 +77,8 @@ nonisolated struct PlantIDPhoto: Sendable {
             f.scale = 1
             return f
         }()).image { _ in image.draw(in: CGRect(origin: .zero, size: fit(image.size, displayPixels))) }
-        return PlantIDPhoto(pixels: raw, display: display, location: nil, origin: .camera)
+        return PlantIDPhoto(pixels: raw, display: display, location: nil, origin: .camera,
+                            source: .camera(image, metadata: metadata, date: date, fix: fix))
     }
 
     static func fit(_ size: CGSize, _ limit: Int) -> CGSize {

@@ -54,6 +54,8 @@ struct MapView: UIViewRepresentable {
     /// pin: the pins' runtime layers and the ring follow them.
     var pinsRevision = 0
     var selectedPin: UUID?
+    /// The selected logged plant (they share `pinsRevision`: one store).
+    var selectedPlant: UUID?
     /// The pin button asking for the location (`AppModel.locationRequest`).
     var locationRequest = 0
     /// A pin to bring into view (`AppModel.pinFocus`).
@@ -77,6 +79,7 @@ struct MapView: UIViewRepresentable {
         coordinator.apply(tracking: trackingMode, to: map)
         coordinator.apply(layers: layers, to: map)
         if !hasSelection { coordinator.clearSelectionShape() }
+        coordinator.apply(plants: model.plantLog, selectedPlant: selectedPlant, to: map)
         coordinator.apply(pins: model.pins, selectedPin: selectedPin, to: map)
         coordinator.apply(pinReveal: pinReveal, to: map)
         coordinator.apply(locationRequest: locationRequest, to: map)

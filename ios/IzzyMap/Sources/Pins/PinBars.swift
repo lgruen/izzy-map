@@ -22,7 +22,8 @@ struct PinMoveBar: View {
             if let pin = model.movingPin.flatMap({ model.pins?.pin($0) }) {
                 PinMark(hex: PinColour.hex(forName: pin.effectiveColourName))
             }
-            Text("Tap the new spot")
+            if model.movingPlant != nil { PlantMark() }
+            Text(model.movingPlant == nil ? "Tap the new spot" : "Tap where it grew")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(DesignColor.ink)
                 .lineLimit(2)

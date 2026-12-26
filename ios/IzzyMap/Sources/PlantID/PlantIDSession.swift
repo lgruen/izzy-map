@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 import IzzyKit
 import Observation
@@ -35,6 +36,12 @@ final class PlantIDSession {
     private(set) var prepareFailed: String?
     /// A photo that couldn't be read.
     var photoError: String?
+    /// Whether the answer on screen is in the plant log (PlantLog/).
+    var logState: PlantLogState = .none
+    /// The installed model's id, noted in a log entry.
+    private(set) var modelID: String?
+    /// The device's fix behind `place`, when that is where she is now.
+    var locatedFix: CLLocation? { locator.fix }
     /// Bumped per result, for the haptic.
     private(set) var resultCount = 0
     /// The system camera is up (full screen over Identify, whose views then
@@ -113,8 +120,13 @@ final class PlantIDSession {
             do {
                 try await engine.prepare()
                 let labels = try await engine.labels()
+                var id: String?
+                if case let .files(dir) = source {
+                    id = await Task.detached(priority: .utility) { PlantIDModelIdentity.load(dir)?.id }.value
+                }
                 guard self.engine === engine else { return }
                 self.labels = labels
+                modelID = id
                 preparing = false
             } catch {
                 guard self.engine === engine else { return }
@@ -151,6 +163,7 @@ final class PlantIDSession {
         self.photo = photo
         crop = Self.defaultCrop(aspect: photo.aspect)
         result = nil
+        logState = .none
         step = .framing
         locate(photo)
     }
@@ -228,6 +241,8 @@ final class PlantIDSession {
                 guard self.engine === engine else { step = .framing; return }
                 self.labels = labels
                 result = r
+                // a new answer: not kept until she says so
+                logState = .none
                 resultCount += 1
                 step = .result
             } catch is CancellationError {

@@ -132,7 +132,7 @@ extension AppModel {
     /// Nothing but the map: what must still hold when the fix the pin
     /// button waited for arrives.
     var pinPlacementIsClear: Bool {
-        modal == nil && !search.isActive && movingPin == nil && !pinProjectForm && !pinPhotoSourceShown
+        modal == nil && !search.isActive && !isMovingMark && !pinProjectForm && !pinPhotoSourceShown
             && photoViewer == nil && !documents.isReading && cardPath.isEmpty && !isFraming && !pinsScreenShown
             && !sceneInBackground
     }
@@ -176,7 +176,10 @@ extension AppModel {
         movingPin = id
     }
 
-    func cancelPinMove() { movingPin = nil }
+    func cancelPinMove() {
+        movingPin = nil
+        movingPlant = nil
+    }
 
     /// The map tap while moving: the pin goes there, placed by hand; the
     /// pill offers Undo (a slip of the finger must not move a survey point
@@ -288,6 +291,7 @@ extension AppModel {
         let coordinates = list.filter(\.isOnMap).map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
         guard let box = PinFraming.box(coordinates) else { return }
         leaveForMap()
+        showPinsLayer()
         pinsFit = PinsFit(target: .box(box), serial: (pinsFit?.serial ?? 0) + 1)
     }
 
@@ -300,7 +304,7 @@ extension AppModel {
         pinsFit = PinsFit(target: .pin(latitude: pin.lat, longitude: pin.lon), serial: (pinsFit?.serial ?? 0) + 1)
     }
 
-    private func leaveForMap() {
+    func leaveForMap() {
         pins?.flush()
         dismissModal()
         if isFraming { cancelFraming() }
@@ -308,7 +312,6 @@ extension AppModel {
         if search.isActive { search.end() }
         // following would drag the camera straight off the pins
         if trackingMode != .off { trackingMode = .off }
-        showPinsLayer()
     }
 }
 

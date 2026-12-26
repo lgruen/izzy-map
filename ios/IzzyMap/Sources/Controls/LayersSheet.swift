@@ -59,6 +59,15 @@ struct LayersSheet: View {
                         .hoverEffect(.highlight)
                         .accessibilityIdentifier("layers-pins")
                     }
+                    if model.plantLog != nil {
+                        // (from the iPad's popover it follows once that has gone)
+                        Button { model.openPlantLog(nil) } label: {
+                            ChevronRow(label: Label("Plant log", systemImage: "leaf"))
+                        }
+                        .buttonStyle(.plain)
+                        .hoverEffect(.highlight)
+                        .accessibilityIdentifier("layers-plant-log")
+                    }
                     storageLink
                         .accessibilityIdentifier("storage-link")
                     Button { model.startFraming() } label: {
@@ -289,6 +298,14 @@ struct LayersSheet: View {
                     .accessibilityHint("Your saved pins")
                     .accessibilityIdentifier("pins-row")
                 }
+                if model.plantLog != nil {
+                    LayerTile(model: model, subject: .base(model.layers.base), title: "Plant log", status: nil,
+                              symbol: "leaf", isOn: model.layers.plants, plantMarks: true) {
+                        model.layers.plants.toggle()
+                    }
+                    .accessibilityHint("The plants you logged")
+                    .accessibilityIdentifier("plants-row")
+                }
             }
         } header: {
             Text("Also show").panelHeader()
@@ -346,6 +363,8 @@ struct LayerTile: View {
     var download: TileDownload?
     /// Saved pins' marks over the picture (the Pins tile).
     var pinMarks = false
+    /// A logged plant's mark over the picture (the Plant log tile).
+    var plantMarks = false
     let action: () -> Void
     @Environment(LayerThumbnails.self) private var thumbnails
     @Environment(\.displayScale) private var scale
@@ -366,6 +385,7 @@ struct LayerTile: View {
                             .transition(.opacity)
                     }
                     if pinMarks { PinTileMarks() }
+                    if plantMarks { PlantMark(side: 20) }
                 }
                 .aspectRatio(4 / 3, contentMode: .fit)
                 .clipped()

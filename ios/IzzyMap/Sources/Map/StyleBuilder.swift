@@ -123,6 +123,11 @@ nonisolated enum StyleBuilder {
         /// The selected pin, larger (from the selection's source).
         static let pinsSelectedHalo = "pins-selected-halo"
         static let pinsSelectedMark = "pins-selected-mark"
+        /// Logged plants (PlantLog/PlantLogMap.swift): runtime layers, just
+        /// below the pins.
+        static let plantsMark = "plants-mark"
+        static let plantsLabel = "plants-label"
+        static let plants = [plantsMark, plantsLabel]
         static let pins = [pinsHalo, pinsMark, pinsLabel, pinsObstacle, pinsSelectedHalo, pinsSelectedMark]
     }
 
@@ -156,6 +161,8 @@ nonisolated enum StyleBuilder {
         static let spotlight = "spotlight"
         /// Saved pins (runtime).
         static let pins = "pins"
+        /// Logged plants (runtime).
+        static let plants = "plants"
     }
 
     // MARK: Colours (DESIGN.md §2 roles, §4 cartography)

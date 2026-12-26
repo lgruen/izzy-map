@@ -1,0 +1,80 @@
+import XCTest
+
+/// The plant log end to end, offline: nothing is kept until she says so;
+/// kept, it is in Identify, in the diary, and has a page to edit; the
+/// seeded log's filter, page and map card.
+final class PlantLogUITests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    @MainActor
+    private func shot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @MainActor
+    private func any(_ app: XCUIApplication, _ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+
+    @MainActor
+    func testKeepAPlantFromIdentify() throws {
+        let app = offlineApp(["-plantIDFake", "species", "-plantIDPickStub", "YES", "-plantIDLocation", " -42.88,147.32",
+                              "-stubNetwork", "offline", "-pinsInMemory", "YES"])
+        app.launch()
+        let wait = patience(20)
+        XCTAssertTrue(eventually(wait) { app.buttons["plant-id-button"].isHittable })
+        app.buttons["plant-id-button"].tap()
+        XCTAssertTrue(app.buttons["plant-id-library"].appears(within: wait))
+        XCTAssertFalse(any(app, "plant-log-recent").exists, "an empty log takes no room")
+        app.buttons["plant-id-library"].tap()
+        XCTAssertTrue(eventually(wait) { app.buttons["plant-id-identify"].isEnabled })
+        app.buttons["plant-id-identify"].tap()
+        let keep = app.buttons["plant-log-keep"]
+        XCTAssertTrue(keep.appears(within: wait), "Keep in my plant log")
+        shot("plant-log-keep")
+        keep.tap()
+        XCTAssertTrue(app.buttons["plant-log-open"].appears(within: wait), "kept")
+        shot("plant-log-kept")
+        app.buttons["plant-log-open"].tap()
+        let name = any(app, "plant-log-name")
+        XCTAssertTrue(name.appears(within: wait))
+        XCTAssertTrue(name.label.contains("Acacia dealbata"), name.label)
+        // the drawn photo has no position: said, not guessed from "here"
+        XCTAssertTrue(any(app, "plant-log-no-place").exists)
+        shot("plant-log-page-new")
+        app.buttons["plant-log-right"].tap()
+        XCTAssertTrue(eventually(wait) { app.staticTexts["You confirmed it"].exists })
+    }
+
+    @MainActor
+    func testDiaryFilterPageAndTag() throws {
+        let app = offlineApp(["-pinsInMemory", "YES", "-debugSeedPlants", "YES", "-stubNetwork", "offline", "-openLayers", "YES"])
+        app.launch()
+        let wait = patience(20)
+        let row = app.buttons["layers-plant-log"]
+        for _ in 0 ..< 6 where !(row.exists && row.isHittable) { app.swipeUp() }
+        XCTAssertTrue(eventually(wait) { row.isHittable }, "Layers ▸ Plant log")
+        row.tap()
+        let scoparia = app.buttons["plant-log-row-Richea scoparia"]
+        XCTAssertTrue(scoparia.appears(within: wait))
+        shot("plant-log-diary")
+        app.buttons["plant-log-filter-wet feet"].tap()
+        XCTAssertTrue(eventually(wait) { !scoparia.exists }, "the tag narrows the diary")
+        XCTAssertTrue(app.buttons["plant-log-row-Blandfordia punicea"].exists)
+        shot("plant-log-filtered")
+        app.buttons["plant-log-filter-wet feet"].tap()
+        XCTAssertTrue(scoparia.appears(within: wait))
+        scoparia.tap()
+        XCTAssertTrue(any(app, "plant-log-name").appears(within: wait))
+        shot("plant-log-page")
+        let add = app.buttons["plant-tag-add"]
+        for _ in 0 ..< 5 where !(add.exists && add.isHittable) { app.swipeUp() }
+        add.tap()
+        let field = app.textFields["plant-tag-field"]
+        XCTAssertTrue(field.appears(within: wait))
+        field.typeText("prickly\n")
+        XCTAssertTrue(app.buttons["plant-tag-prickly"].appears(within: wait))
+        shot("plant-log-page-tags")
+    }
+}

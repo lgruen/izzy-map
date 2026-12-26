@@ -59,6 +59,12 @@ struct ModalContent: View {
             AreaSetupSheet(model: model)
                 .presentationDetents([.large])
                 .presentationSizing(.form)
+        case .plantLog:
+            if let log = model.plantLog {
+                PlantLogScreen(model: model, store: log)
+                    .presentationDetents([.large])
+                    .presentationSizing(.form)
+            }
         case .pins:
             // a list of names and figures: where the system's sheet is
             // opaque, as for Storage (large on a phone, a form sheet on iPad)

@@ -37,9 +37,12 @@ final class PlantIDLocator: NSObject, CLLocationManagerDelegate {
     }
     private var waiting: [CheckedContinuation<GeoPoint?, Never>] = []
     private var timeout: Task<Void, Never>?
+    /// The fix the last answer came from, with its accuracy (the plant log).
+    private(set) var fix: CLLocation?
 
     /// The current position, or nil (denied, no fix within `limit`).
     func current(limit: Duration = .seconds(8)) async -> GeoPoint? {
+        fix = nil
         #if DEBUG
         if let forced = Self.debugOverride { return forced.point }
         #endif
@@ -49,6 +52,7 @@ final class PlantIDLocator: NSObject, CLLocationManagerDelegate {
         }
         if let l = manager.location, l.timestamp.timeIntervalSinceNow > -120, l.horizontalAccuracy >= 0,
            l.horizontalAccuracy < 1000 {
+            fix = l
             return GeoPoint(longitude: l.coordinate.longitude, latitude: l.coordinate.latitude)
         }
         return await withCheckedContinuation { c in
@@ -90,7 +94,10 @@ final class PlantIDLocator: NSObject, CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let l = locations.last else { return }
         let p = GeoPoint(longitude: l.coordinate.longitude, latitude: l.coordinate.latitude)
-        Task { @MainActor in self.finish(p) }
+        Task { @MainActor in
+            self.fix = l
+            self.finish(p)
+        }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {

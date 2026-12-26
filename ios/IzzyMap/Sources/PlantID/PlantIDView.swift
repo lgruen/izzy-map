@@ -1,3 +1,4 @@
+import CoreLocation
 import IzzyKit
 import PhotosUI
 import SwiftUI
@@ -9,6 +10,11 @@ nonisolated enum PlantIDRoute: Hashable, Sendable {
     /// A label without a UN profile: name, family, the iNaturalist link.
     case noProfile(label: Int)
     case credits
+    /// The plant log, one of its plants, its Recently deleted.
+    case log
+    case logged(UUID)
+    case logSheet(PlantLogSheet)
+    case logDeleted
     /// The hidden pack Diagnostics (long-press "Model & training photos").
     case diagnostics
 }
@@ -77,7 +83,9 @@ struct PlantIDView: View {
     @ViewBuilder private var content: some View {
         switch session.step {
         case .capture:
-            PlantIDCapture(session: session, packs: packs, presence: presence,
+            PlantIDCapture(session: session, packs: packs, presence: presence, log: model.plantLog,
+                           openLogged: { path.append(.logged($0)) }, openLog: { path.append(.log) },
+                           fix: { model.usableFix },
                            showCredits: { path.append(.credits) }, showDiagnostics: { path.append(.diagnostics) })
         case .framing, .identifying:
             PlantIDFraming(session: session, packs: packs, presence: presence)
@@ -116,6 +124,19 @@ struct PlantIDView: View {
                                  p: session.result.flatMap { r in (r.candidates + r.genusSpecies).first { $0.label == label }?.p },
                                  ref: PlantIDRefPhotos.shared.photo(for: label, name: l.name))
             }
+        case .log:
+            if let log = model.plantLog {
+                PlantLogList(store: log, open: { path.append(.logged($0)) }, openDeleted: { path.append(.logDeleted) })
+            }
+        case let .logged(id):
+            if let log = model.plantLog {
+                PlantLogPage(model: model, store: log, plantID: id, openPlant: { path.append(.logSheet($0)) },
+                             gone: { if path.last == .logged(id) { path.removeLast() } })
+            }
+        case let .logSheet(sheet):
+            PlantLogGuideSheet(model: model, sheet: sheet)
+        case .logDeleted:
+            if let log = model.plantLog { PlantLogDeleted(store: log) }
         case .credits:
             PlantIDCreditsView(source: source, presence: presence)
         case .diagnostics:
@@ -169,6 +190,12 @@ struct PlantIDCapture: View {
     let session: PlantIDSession
     let packs: PackStore
     let presence: PlantIDModelPresence
+    /// The plant log (nil while it is switched off) and the ways into it.
+    var log: PinStore? = nil
+    var openLogged: (UUID) -> Void = { _ in }
+    var openLog: () -> Void = {}
+    /// Where the map has her now: a photo taken here is taken there.
+    var fix: () -> CLLocation? = { nil }
     let showCredits: () -> Void
     var showDiagnostics: () -> Void = {}
     @State private var pick: PhotosPickerItem?
@@ -228,6 +255,7 @@ struct PlantIDCapture: View {
                     PlantIDModelStatus(packs: packs)
                         .frame(maxWidth: 420)
                 }
+                if let log { RecentPlants(store: log, open: openLogged, seeAll: openLog) }
                 Button(action: showCredits) {
                     Label("Model & training photos", systemImage: "info.circle")
                         .font(.footnote)
@@ -242,11 +270,12 @@ struct PlantIDCapture: View {
             .frame(maxWidth: .infinity)
         }
         .fullScreenCover(isPresented: $showCamera) {
-            PlantIDCamera { image in
+            PlantIDCamera { image, metadata in
                 showCamera = false
                 session.cameraOpen = false
                 guard let image else { return }
-                load { try PlantIDPhoto.decode(camera: image) }
+                let metadata = metadata.map(PinStore.CameraMetadata.init), taken = Date(), at = fix()
+                load { try PlantIDPhoto.decode(camera: image, metadata: metadata, date: taken, fix: at) }
             }
             .ignoresSafeArea()
         }
