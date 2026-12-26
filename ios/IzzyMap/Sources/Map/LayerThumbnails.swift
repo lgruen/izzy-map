@@ -11,6 +11,9 @@ nonisolated enum ThumbnailSubject: Hashable, Sendable {
     case overlay(Overlay)
     case relief
     case trees
+    /// The vegetation round a logged plant (its specimen label): always
+    /// the same light tint over topo and relief, whatever the map shows.
+    case spot(latitude: Double, longitude: Double)
 
     /// The layer state drawn for this tile, derived from the current one so
     /// the tile previews what tapping it would show: bases bare (no overlay),
@@ -25,6 +28,11 @@ nonisolated enum ThumbnailSubject: Hashable, Sendable {
         case let .overlay(overlay): s.overlay = overlay
         case .relief: s.overlay = .none; s.relief = true
         case .trees: s.overlay = .none; s.trees = true
+        case .spot:
+            s.base = .topo
+            s.overlay = .vegetation
+            s.strength = .light
+            s.relief = true
         }
         // fields the tile doesn't draw don't vary its key
         if s.overlay == .none { s.strength = LayerState.default.strength }
@@ -39,29 +47,30 @@ nonisolated enum ThumbnailSubject: Hashable, Sendable {
         case let .overlay(overlay): overlay.archive
         case .relief: .relief
         case .trees: nil
+        case .spot: .tasveg
         }
     }
 
     /// One fixed place for every tile, so the differences read; trees need
-    /// Hobart's CBD instead, soils a place on its 11 sheets (Mt Arthur is
-    /// off them).
+    /// Hobart's CBD instead, soils a place on its 11 sheets (Bruny
+    /// is off them).
     var camera: (latitude: Double, longitude: Double, zoom: Double) {
         switch self {
         case .trees: ThumbnailSubject.treesPlace
         case .overlay(.soils): ThumbnailSubject.soilsPlace
+        case let .spot(latitude, longitude): (latitude, longitude, 12.8)
         default: ThumbnailSubject.place
         }
     }
 
-    /// Picked by rendering candidates side by side (2026-11-03: Ben Lomond,
-    /// Mt Roland, kunanyi, Cradle, Mt Field, Mt Arthur): the slopes of Mt
-    /// Arthur east of Launceston at z12 — all land; topo roads and streams on
-    /// paper white, dark forest on the photos, the 1:100k sheet's greens on
-    /// the paper map, shaded spurs on relief, and a LIST flying-project
-    /// edge across the frame, so "By season" shows its patchwork (photo
-    /// one side, topo the other) instead of repeating "Aerial". Found by
-    /// scanning the packs for steep z15 tiles on a season coverage edge.
-    static let place = debugPlace("thumbnailPlace") ?? (latitude: -41.3438, longitude: 147.5024, zoom: 12.0)
+    /// Picked by rendering candidates side by side (2026-12-26: Mt Arthur —
+    /// the first choice, whose topo was as bare as "None" and whose photo
+    /// was nearly black — the Hazards, Cradle, Lake Dobson, the Tamar):
+    /// Adventure Bay on Bruny Island at z11.6. Beach, sea, village and bush
+    /// in one frame, so every map and overlay looks like itself, and a LIST
+    /// flying-project edge out in the bay, so "By season" shows its
+    /// patchwork (photo and topo) instead of repeating "Aerial".
+    static let place = debugPlace("thumbnailPlace") ?? (latitude: -43.360, longitude: 147.330, zoom: 11.6)
     /// The densest run of register trees (the Queens Domain), at z15.3:
     /// single discs (clusters end at z15), not a count.
     static let treesPlace = debugPlace("thumbnailTreesPlace") ?? (latitude: -42.8674, longitude: 147.3333, zoom: 15.3)
@@ -110,7 +119,7 @@ final class LayerThumbnails {
     /// Rendered size in points (4:3).
     nonisolated static let size = CGSize(width: 120, height: 90)
     /// Bump to re-render every cached thumbnail after a style change.
-    nonisolated static let renderVersion = 6
+    nonisolated static let renderVersion = 7
     nonisolated static let memoryLimit = 40
 
     private(set) var images: [String: UIImage] = [:]
@@ -180,7 +189,8 @@ final class LayerThumbnails {
         let file: URL
         /// Tests: render this style instead of the layer state's.
         var styleJSON: String?
-        /// Tests: never written to disk.
+        /// Never written to disk: a spot's picture (one per logged plant,
+        /// so they would pile up there) and tests.
         var transient = false
     }
 
@@ -230,7 +240,8 @@ final class LayerThumbnails {
         let missing = subject.requiredArchive.map { data.url(for: $0) == nil } ?? false
         let streams = missing && Self.streamsAtThumbnailZoom(state, data: data, camera: subject.camera)
         let request = Request(subject: subject, state: state, data: data, tables: tables, scale: scale,
-                              streams: streams, file: directory.appending(path: Self.hash(key) + ".png"))
+                              streams: streams, file: directory.appending(path: Self.hash(key) + ".png"),
+                              transient: { if case .spot = subject { true } else { false } }())
         if missing {
             // nothing local to draw: live tiles while online (a base), else
             // the placeholder — an overlay or relief has no live source
@@ -333,7 +344,8 @@ final class LayerThumbnails {
         }
         #endif
         images[key] = image
-        latest[subject] = image
+        // (a spot's picture never changes state: nothing to bridge)
+        if case .spot = subject {} else { latest[subject] = image }
         touch(key)
         while recency.count > Self.memoryLimit {
             images[recency.removeFirst()] = nil
@@ -381,7 +393,8 @@ final class LayerThumbnails {
         // the main-actor job, a Logger, a String. `start` calls it on the
         // main queue (MLNMapSnapshotter.mm), hence `assumeIsolated`. The
         // snapshotter stays alive through the job.
-        let subject = String(describing: r.subject)
+        // (where she found a plant stays out of the log)
+        let subject = if case .spot = r.subject { "spot" } else { String(describing: r.subject) }
         let logger = Self.logger
         let image = await withCheckedContinuation { (continuation: CheckedContinuation<UIImage?, Never>) in
             job.onFinish { continuation.resume(returning: $0) }

@@ -143,4 +143,14 @@ import Testing
         #expect(PlaceName(name: "Hobart", area: "Hobart").line == "Hobart")
         #expect(PlaceName().line == "")
     }
+
+    /// Map labels: taxa italic, rank words and "sp." upright, nothing lost.
+    @Test func mapLabelParts() {
+        func parts(_ name: String) -> [String] { let p = BotanicalNames.mapParts(name); return [p.taxon, p.rank, p.epithet] }
+        #expect(parts("Nothofagus gunnii") == ["Nothofagus gunnii", "", ""])
+        #expect(parts("Eucalyptus sp.") == ["Eucalyptus", " sp.", ""])
+        #expect(parts("Eucalyptus gunnii subsp. divaricata") == ["Eucalyptus gunnii", " subsp.", " divaricata"])
+        #expect(parts("Eucalyptus × unialata") == ["Eucalyptus", " ×", " unialata"])
+        #expect(parts("") == ["", "", ""])
+    }
 }

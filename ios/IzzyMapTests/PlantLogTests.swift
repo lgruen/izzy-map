@@ -122,12 +122,12 @@ import UIKit
     @Test func herNameWinsAndIzzyMapsStays() async throws {
         let s = store()
         let p = try await log(waratah(), in: s)
-        #expect(PlantVerdictText.title(p) == "Is it right?")
+        #expect(PlantVerdictText.namedBy(p).hasPrefix("IzzyMap, "))
         s.setPlantVerdict(p, right: true)
         #expect(p.verdictKind == .right && p.displayName == "Telopea truncata")
         s.namePlant(p, "  Telopea   speciosissima ", common: nil)
         #expect(p.displayName == "Telopea speciosissima" && p.commonHeadline == nil)
-        #expect(p.name == "Telopea truncata" && PlantVerdictText.line(p).contains("Telopea truncata"))
+        #expect(p.name == "Telopea truncata" && PlantVerdictText.namedBy(p).hasPrefix("You. IzzyMap said Telopea truncata"))
         // IzzyMap's own answer picked again means it was right
         s.namePlant(p, "telopea truncata", common: nil)
         #expect(p.verdictKind == .right && p.givenName.isEmpty)
@@ -140,7 +140,7 @@ import UIKit
         let genus = try await log(PlantLogDraft(answer: .genus, name: "Eucalyptus", p: 0.6), in: s)
         #expect(genus.speciesName == nil && genus.mapLabel == "Eucalyptus sp." && genus.displayName == "Eucalyptus, species unsure")
         let unsure = try await log(PlantLogDraft(answer: .unsure), in: s)
-        #expect(unsure.displayName == "Not sure yet" && unsure.mapLabel == nil && PlantVerdictText.title(unsure) == "Do you know it?")
+        #expect(unsure.displayName == "Not sure yet" && unsure.mapLabel == nil && PlantVerdictText.namedBy(unsure).hasPrefix("Nobody yet"))
         #expect(s.sightings(of: unsure).isEmpty)
     }
 

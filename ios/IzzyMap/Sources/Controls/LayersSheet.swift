@@ -243,7 +243,7 @@ struct LayersSheet: View {
     private var overlaySection: some View {
         Section {
             TileGrid {
-                ForEach(Overlay.allCases) { overlay in
+                ForEach(Overlay.allCases.filter { $0 != .none }) { overlay in
                     LayerTile(model: model, subject: .overlay(overlay), title: overlay.shortTitle, status: status(overlay),
                               symbol: overlay.symbol, isOn: model.layers.overlay == overlay) {
                         model.layers.overlay = overlay
@@ -256,7 +256,11 @@ struct LayersSheet: View {
                 StrengthPicker(model: model)
             }
         } header: {
-            Text("Overlay").panelHeader()
+            HStack(alignment: .firstTextBaseline) {
+                Text("Overlay").panelHeader()
+                Spacer(minLength: 12)
+                NoOverlayButton(isOn: model.layers.overlay == .none) { model.layers.overlay = .none }
+            }
         } footer: {
             Text(model.layers.overlay.hint).foregroundStyle(DesignColor.secondaryInk)
         }
@@ -330,6 +334,32 @@ private struct ChevronRow<L: View>: View {
                 .padding(.trailing, 2)
         }
         .contentShape(.rect)
+    }
+}
+
+/// "None" for the overlay: the bare base map is no picture worth a tile
+/// (it repeated the base map's own).
+private struct NoOverlayButton: View {
+    let isOn: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if isOn { Image(systemName: "checkmark").font(.footnote.weight(.semibold)) }
+                Text("None").fontWeight(isOn ? .semibold : .regular)
+            }
+            .font(.subheadline)
+            .foregroundStyle(DesignColor.ink)
+            .textCase(nil)
+            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .accessibilityHint(Overlay.none.hint)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .accessibilityIdentifier("overlay-none")
     }
 }
 

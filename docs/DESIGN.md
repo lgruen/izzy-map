@@ -451,11 +451,11 @@ without reading:
   small ink checkmark disc** — the selection idiom in chrome, no accent hue.
   The chosen item's
   one-line hint sits in the section footer.
-- **One fixed place for every thumbnail**, so the differences read: the
-  slopes of Mt Arthur east of Launceston at z12 (all land; topo roads and
-  streams, dark forest on the photos, the 1:100k sheet's greens, shaded
-  spurs on relief, and a LIST flying-project edge across the frame so "By
-  season" shows its patchwork). Hobart trees use the Queens Domain at
+- **One fixed place for every thumbnail**, so the differences read:
+  Adventure Bay on Bruny Island at z11.6 (since 2026-12-26: beach, sea,
+  village and bush in one frame, and a LIST flying-project edge in the bay
+  so "By season" shows its patchwork; before, Mt Arthur — bare topo, a
+  nearly black photo). "None" is no tile: a word beside the Overlay heading. Hobart trees use the Queens Domain at
   z15.3 instead (single discs, not a cluster count). Base tiles show the bare
   base; overlay tiles the current base with that overlay at the current
   strength; Relief and trees the bare current base with that layer.
@@ -698,7 +698,8 @@ fall back to a centred 2 pt line.
 
 **Selection (decided by the user, 2026-11-03: red).**
 
-- Tapped polygon: **3 pt #FF3B30**, drawn per feature id over the
+- Tapped polygon: **3 pt #FF3B30** from z14, thinning to 1.5 pt at z11.5 and
+  below (Izzy, 2026-12-26: a unit in many pieces drowned in red), drawn per feature id over the
   polygon's own vector tiles (never a tile-clipped copy). A tapped tree
   gets it as an 11 pt ring; a polygon too big to see whole gets a small
   6 pt tap ring in the same red. (The cased-ink proposal — 2.5 pt ink on a

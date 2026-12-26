@@ -175,3 +175,16 @@ public enum BotanicalNames {
         return !rankWords.contains(word) && !notEpithets.contains(word)
     }
 }
+
+extension BotanicalNames {
+    /// A name for the map's labels, whose styles know fonts but no
+    /// attributed text: italic taxon, upright rank or hybrid sign, italic
+    /// epithet, each carrying the space before it ("Eucalyptus gunnii" +
+    /// " subsp." + " divaricata"; "Eucalyptus" + " sp." + "").
+    public static func mapParts(_ name: String) -> (whole: String, taxon: String, rank: String, epithet: String) {
+        let words = name.split(separator: " ")
+        guard let i = words.dropFirst().firstIndex(where: { rankWords.contains(String($0)) }) else { return (name, name, "", "") }
+        let rest = words[(i + 1)...].joined(separator: " ")
+        return (name, words[..<i].joined(separator: " "), " " + words[i], rest.isEmpty ? "" : " " + rest)
+    }
+}

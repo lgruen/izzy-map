@@ -40,6 +40,54 @@ final class PinsTests: XCTestCase {
     @MainActor private func card(_ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)["pin-card"].firstMatch }
     @MainActor private func title(_ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)["pin-title"].firstMatch }
 
+    /// Design-review screenshots (only with TEST_RUNNER_SHOT_DIR, + _PREFIX,
+    /// _LANDSCAPE=1; TEST_RUNNER_SHOT_PHOTOS = a folder of photos for the
+    /// seeded pins): the list, a project, selecting, the editor, export,
+    /// Recently deleted and a pin's card.
+    @MainActor
+    func testDesignShots() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let dir = env["SHOT_DIR"] else { throw XCTSkip("screenshots only") }
+        if env["SHOT_LANDSCAPE"] == "1" { XCUIDevice.shared.orientation = .landscapeLeft }
+        let photos = env["SHOT_PHOTOS"].map { ["-debugSeedPhotos", $0] } ?? []
+        let project = ["-openPins", "YES", "-openPinsProject", "Knocklofty"]
+        let shots: [(String, [String])] = [
+            ("pins-map", []),
+            ("pins-list", ["-openPins", "YES"]),
+            ("pins-project", project),
+            ("pins-selecting", project + ["-openPinsSelect", "2"]),
+            ("pins-editor", project + ["-openPinsEditor", "YES"]),
+            ("pins-export", project + ["-openPinsExport", "YES"]),
+            ("pins-deleted", ["-openPins", "YES", "-openPinsDeleted", "YES"]),
+        ]
+        func save(_ name: String) {
+            try? XCUIScreen.main.screenshot().pngRepresentation
+                .write(to: URL(filePath: dir).appending(path: "\(env["SHOT_PREFIX"] ?? "shot")-\(name).png"))
+        }
+        for (name, args) in shots {
+            let app = offlineApp(["-pinsInMemory", "YES", "-debugSeedPins", "14", "-layerState", StatesTests.hex("{}"),
+                                  "-lastCamera", StatesTests.hex(#"{"latitude":-42.878,"longitude":147.308,"zoom":14,"heading":0}"#),
+                                  "-dataDir", StatesTests.dataDir.path(percentEncoded: false)] + photos + args)
+            app.launch()
+            sleep(7)
+            save(name)
+            if name == "pins-project" {
+                let row = app.buttons["pin-row-Seep below the track"].firstMatch
+                if row.appears(within: patience(5)) {
+                    row.tap()
+                    if card(app).appears(within: patience(5)) {
+                        sleep(2)
+                        save("pins-card")
+                        dragPanelUp(app, until: app.buttons["pin-delete"].firstMatch, in: card(app))
+                        sleep(1)
+                        save("pins-card-up")
+                    }
+                }
+            }
+            app.terminate()
+        }
+    }
+
     @MainActor
     func testLongPressCreatesAPinWhoseTitlePersistsAndATapReselectsIt() {
         var app = launch()

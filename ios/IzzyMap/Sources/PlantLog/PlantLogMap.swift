@@ -48,7 +48,8 @@ final class PlantMarkPresenter {
             guard let lat = plant.lat, let lon = plant.lon else { return nil }
             let f = MLNPointFeature()
             f.coordinate = CLLocationCoordinate2D(latitude: lat, longitude: lon)
-            f.attributes = ["id": plant.id.uuidString, "label": plant.mapLabel ?? "", "sel": plant.id == selected]
+            let name = BotanicalNames.mapParts(plant.mapLabel ?? "")
+            f.attributes = ["id": plant.id.uuidString, "label": name.whole, "taxon": name.taxon, "rank": name.rank, "epithet": name.epithet, "sel": plant.id == selected]
             return f
         }
     }
@@ -74,7 +75,11 @@ final class PlantMarkPresenter {
         let label = MLNSymbolStyleLayer(identifier: L.plantsLabel, source: source)
         label.minimumZoomLevel = 14
         label.predicate = NSPredicate(format: "label != ''")
-        label.text = NSExpression(forKeyPath: "label")
+        // taxa in italics, "sp." and "subsp." upright (BotanicalNames' rule)
+        label.text = NSExpression(mglJSONObject:
+            ["format", ["get", "taxon"], ["text-font": ["literal", StyleBuilder.italicFont]],
+             ["get", "rank"], ["text-font": ["literal", StyleBuilder.regularFont]],
+             ["get", "epithet"], ["text-font": ["literal", StyleBuilder.italicFont]]] as [Any])
         label.textFontNames = NSExpression(forConstantValue: StyleBuilder.regularFont)
         label.textFontSize = NSExpression(forConstantValue: PinPresenter.labelSize)
         label.textColor = NSExpression(forConstantValue: PinPresenter.ink)

@@ -40,7 +40,6 @@ struct PlantIDResults: View {
             PhotoViewer(model: model, title: AttributedString("Your photo and the matches"),
                         photos: viewerPages.map(\.photo), page: $viewerPage)
         }
-        .accessibilityIdentifier("plant-id-results")
     }
 
     /// The viewer's pages: her photo, then every candidate with a photo
@@ -75,7 +74,6 @@ struct PlantIDResults: View {
                         .frame(width: (width - 32 - 40) * 0.5)
                         VStack(alignment: .leading, spacing: 24) {
                             headline
-                            keepInLog
                             ladder
                             candidates
                             footer
@@ -86,7 +84,6 @@ struct PlantIDResults: View {
                     VStack(alignment: .leading, spacing: 20) {
                         compare(width: width - 32)
                         headline
-                        keepInLog
                         locationLine
                         ladder
                         candidates
@@ -98,6 +95,11 @@ struct PlantIDResults: View {
             .padding(.horizontal, twoColumns ? 20 : 16)
             .padding(.vertical, 16)
         }
+        // on the scroll view: put on the whole page, it replaces the bar's own
+        .accessibilityIdentifier("plant-id-results")
+        // one action for the whole answer: always in reach, and never a
+        // black slab under the black bar that says how sure it is
+        .safeAreaBar(edge: .bottom) { keepInLog }
     }
 
     private func label(_ i: Int) -> PlantIDLabel? { session.label(i) }
@@ -263,6 +265,9 @@ struct PlantIDResults: View {
         if let log = model.plantLog {
             KeepInLogRow(state: session.logState(in: log), updates: session.loggedID.flatMap(log.plant) != nil,
                          unavailable: log.openFailed) { session.keepInLog(log, plant: plant) } open: { open(.logged($0)) }
+                .frame(maxWidth: 480)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
         }
     }
 
@@ -278,7 +283,7 @@ struct PlantIDResults: View {
         return Label {
             Text(text).fixedSize(horizontal: false, vertical: true)
         } icon: {
-            Image(systemName: result.usedLocation ? "mappin.and.ellipse" : "mappin.slash")
+            Image(systemName: result.usedLocation ? "location" : "location.slash")
         }
         .font(.footnote)
         .foregroundStyle(DesignColor.secondaryInk)
@@ -580,7 +585,7 @@ struct GenusBar: View {
                 }
             }
             .frame(height: 12)
-            .padding(.bottom, 3)
+            .padding(.bottom, 2)
             Text(shown.map { "\(epithet($0.label)) \(Int(($0.p * 100).rounded()))" }.joined(separator: " · "))
                 .font(.caption)
                 .fontDesign(.serif)
@@ -636,7 +641,7 @@ struct CandidateRow: View {
                 ConfidenceBar(p: candidate.p, threshold: candidate.threshold)
                     .padding(.top, 2)
                 if candidate.nearbyRecords > 0 {
-                    Label("Recorded within \(Int(nearbyKm)) km", systemImage: "mappin.and.ellipse")
+                    Label("Recorded within \(Int(nearbyKm)) km", systemImage: StateSymbol.recorded)
                         .font(.caption)
                         .foregroundStyle(DesignColor.secondaryInk)
                         .accessibilityIdentifier("plant-id-nearby")

@@ -233,7 +233,7 @@ struct PlantsSection: View {
                     .font(.headline)
                     .foregroundStyle(DesignColor.ink)
                     .accessibilityAddTraits(.isHeader)
-                StateLine(symbol: "mappin.and.ellipse",
+                StateLine(symbol: StateSymbol.recorded,
                           text: "No plant records within about 1.5 km of this spot — unrecorded, not necessarily bare.")
             }
             .accessibilityIdentifier("nearby-empty")

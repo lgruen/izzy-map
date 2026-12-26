@@ -359,7 +359,9 @@ struct StyleBuilderTests {
             #expect(layer(style(state), "selected-feature-halo") == nil, "red, no casing (decided 2026-11-03)")
             let paint = layer(style(state), "selected-feature")?["paint"] as? [String: Any]
             #expect(paint?["line-color"] as? String == "#FF3B30")
-            #expect(paint?["line-width"] as? Double == 3)
+            // half the width from far away, 3 pt from z14 (Izzy, 2026-12-26)
+            let width = paint?["line-width"] as? [Any]
+            #expect(width?.dropFirst(3).compactMap { $0 as? Double ?? ($0 as? Int).map(Double.init) } == [11.5, 1.5, 14, 3])
         }
         // community codes are three capitals: Latin-1
         #expect(Self.bundled.communities.keys.allSatisfy(MapText.isLatin1))

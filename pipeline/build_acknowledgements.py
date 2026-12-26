@@ -57,7 +57,8 @@ LAION_HF = "laion/CLIP-ViT-H-14-laion2B-s32B-b79K"
 LAION_REV = "1c2b8495b28150b8a4922ee1c8edee224c284c0c"
 DEMOTILES = ("maplibre/demotiles", "601ae60796ceceda2cbd2ed3d2ea92d17a84be4b")
 OMT_FONTS = ("openmaptiles/fonts", "d48c5fce2fc58b55c98d353558d807cac45e7262")
-FONTSTACKS = {"Noto Sans Regular": "NotoSans-Regular.ttf", "Noto Sans Bold": "NotoSans-Bold.ttf"}
+FONTSTACKS = {"Noto Sans Regular": "NotoSans-Regular.ttf", "Noto Sans Bold": "NotoSans-Bold.ttf",
+              "Noto Sans Italic": "NotoSans-Italic.ttf"}
 
 fetched: dict[str, str] = {}   # url → sha256, recorded in the output
 
@@ -201,8 +202,8 @@ def build(fresh: bool) -> dict:
     components.append({
         "id": "noto-sans",
         "name": "Noto Sans",
-        "version": "Regular and Bold, Latin-1",
-        "role": "The typeface of the map’s labels (TASVEG codes, tree names), as signed-distance-field glyphs.",
+        "version": "Regular, Bold and Italic, Latin-1",
+        "role": "The typeface of the map’s labels (TASVEG codes, tree and plant names), as signed-distance-field glyphs.",
         "licence": "SIL Open Font License 1.1",
         "url": "https://notofonts.github.io",
         "notes": [

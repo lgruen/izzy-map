@@ -428,6 +428,9 @@ nonisolated enum StateSymbol {
     static let onDevice = "checkmark.circle"
     /// Something she started didn't finish; the line says what to do.
     static let failed = "exclamationmark.arrow.circlepath"
+    /// Recorded around a spot: the mini-maps' ringed dot (the plain pin is
+    /// "drop a pin", the arrow her own location).
+    static let recorded = "smallcircle.filled.circle"
 }
 
 /// A quiet one-line state: a glyph and a sentence, an optional action

@@ -244,7 +244,7 @@ final class SpotlightPresenter {
             patch.sourceLayerIdentifier = "tasveg"
             patch.minimumZoomLevel = ids
             patch.lineColor = NSExpression(forConstantValue: Self.color(StyleBuilder.selectionRed))
-            patch.lineWidth = NSExpression(forConstantValue: StyleBuilder.selectionWidth)
+            patch.lineWidth = NSExpression(mglJSONObject: StyleBuilder.selectionLineWidth)
             patch.lineJoin = NSExpression(forConstantValue: "round")
             if let selected = style.layer(withIdentifier: L.selectedFeature) {
                 style.insertLayer(patch, below: selected)
