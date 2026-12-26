@@ -88,6 +88,10 @@ Decisions already taken (Leo, 2026-11-03):
 - `plantid` (milestone 6): the w8 encoder compiled to `.mlmodelc` plus the
   scorer's tables and credits in a `plantid/` folder, staged and packed by
   `build_packs.py plantid` (pipeline/plantid/README.md "Shipping artefacts").
+  A pack of its own, not in the app bundle (0.84 GB would fit under the App
+  Store's 4 GB): in the bundle every app update would carry it, and CI —
+  which builds from the public repo — would need a private copy of it. As
+  a pack it is re-downloaded only when the model changes.
 
 ### Pack facts (researched 2026-11-03, Xcode 27.2 / iOS 27.2 SDK)
 

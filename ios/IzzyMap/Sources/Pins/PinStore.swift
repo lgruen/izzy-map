@@ -41,6 +41,12 @@ final class PinStore {
     /// which lists those — most recently deleted first.
     private(set) var deletedPins: [SavedPin] = []
 
+    /// The plant log (PlantLog/PlantLogStore.swift): plants not deleted,
+    /// newest first by when they were photographed; and the deleted ones.
+    /// Empty while `Features.plantLog` is off.
+    private(set) var plants: [LoggedPlant] = []
+    private(set) var deletedPlants: [LoggedPlant] = []
+
     /// Photos being added, by pin id: how far the batch has got. A batch
     /// that ended with failures stays until the card has said so
     /// (`dismissPhotoImport`).
@@ -67,7 +73,7 @@ final class PinStore {
     static let saveDelay: Duration = .milliseconds(500)
     static let lastProjectKey = "pinsLastProject"
     static let schema = Schema(PinCloud.modelTypes)
-    private static let logger = Logger(subsystem: "org.gruenschloss.izzymap", category: "Pins")
+    nonisolated private static let logger = Logger(subsystem: "org.gruenschloss.izzymap", category: "Pins")
 
     private var context: ModelContext { container.mainContext }
 
@@ -98,6 +104,26 @@ final class PinStore {
         PinStore(container: makeContainer(url: nil).container, defaults: defaults, now: now)
     }
 
+    #if DEBUG && !targetEnvironment(simulator)
+    nonisolated private static func createSchema() {
+        let text = PinCloudSchema.run()
+        PinSchemaResult.save(text)
+        print("Create iCloud schema (-pinsCreateSchema):\n\(text)")
+        logger.notice("create iCloud schema: \(text, privacy: .public)")
+    }
+
+    /// With `-pinsInMemory YES` no live store mirrors the zone, so the work
+    /// needn't block the launch. It mustn't either on a hotspot or in Low
+    /// Data Mode: iOS holds an inactive app's CloudKit requests back there
+    /// (32 s, measured 2026-12-26) and the schema step gives up after 30.
+    private static func createSchemaOnceActive() {
+        Task {
+            for await _ in NotificationCenter.default.notifications(named: UIApplication.didBecomeActiveNotification).map({ _ in true }) { break }
+            DispatchQueue.global(qos: .userInitiated).async { createSchema() }
+        }
+    }
+    #endif
+
     /// The app's store: Application Support/Pins/Pins.store (`Pins-dev/` in
     /// DEBUG builds, so a development build never mixes with TestFlight's
     /// data); included in backups. DEBUG launch arguments for tests:
@@ -117,10 +143,7 @@ final class PinStore {
         // so a crash in it can't repeat on every launch)
         if UserDefaults.standard.bool(forKey: "pinsCreateSchema") || PinSchemaResult.requested {
             PinSchemaResult.requested = false
-            let text = PinCloudSchema.run()
-            PinSchemaResult.save(text)
-            print("Create iCloud schema (-pinsCreateSchema):\n\(text)")
-            logger.notice("create iCloud schema: \(text, privacy: .public)")
+            if choice.syncs { createSchema() } else { createSchemaOnceActive() }
         }
         #endif
         let opened = makeContainer(url: choice.url, cloudKit: choice.syncs)
@@ -133,6 +156,7 @@ final class PinStore {
         #if DEBUG
         let seed = UserDefaults.standard.integer(forKey: "debugSeedPins")
         if seed > 0, store.pins.isEmpty, store.projects.isEmpty { store.seedDemo(pins: seed) }
+        if Features.plantLog, UserDefaults.standard.bool(forKey: "debugSeedPlants"), store.plants.isEmpty { store.seedPlants() }
         #endif
         return store
     }
@@ -713,8 +737,14 @@ final class PinStore {
             context.delete(project)
             purged += 1
         }
+        if Features.plantLog {
+            for plant in (try? context.fetch(FetchDescriptor<LoggedPlant>())) ?? [] where expired(plant.deletedAt) {
+                context.delete(plant)
+                purged += 1
+            }
+        }
         guard purged > 0 else { return }
-        Self.logger.notice("purged \(purged) deleted pins/projects")
+        Self.logger.notice("purged \(purged) deleted pins/projects/plants")
         commit()
     }
 
@@ -744,14 +774,14 @@ final class PinStore {
     }
 
     /// Save, re-read the lists, signal.
-    private func commit() {
+    func commit() {
         saveTask?.cancel()
         saveTask = nil
         save()
         reload()
     }
 
-    private func scheduleSave() {
+    func scheduleSave() {
         saveTask?.cancel()
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: Self.saveDelay)
@@ -783,6 +813,12 @@ final class PinStore {
             return pin.project?.deletedAt != at
         }.sorted { $0.deletedAt! > $1.deletedAt! }
         photoIndex = readPhotoIndex()
+        // (the schema has no such record while the log is switched off)
+        if Features.plantLog {
+            let all = (try? context.fetch(FetchDescriptor<LoggedPlant>(sortBy: [SortDescriptor(\.takenAt, order: .reverse)]))) ?? []
+            plants = all.filter { $0.deletedAt == nil }
+            deletedPlants = all.filter { $0.deletedAt != nil }.sorted { $0.deletedAt! > $1.deletedAt! }
+        }
         revision += 1
     }
 

@@ -8,7 +8,7 @@ import SwiftUI
 struct PlantIDFraming: View {
     let session: PlantIDSession
     let packs: PackStore
-    let hasSource: Bool
+    let presence: PlantIDModelPresence
     @State private var zoom: CGFloat = 1
     @State private var offset: CGSize = .zero
     @GestureState private var pinch: CGFloat = 1
@@ -188,8 +188,18 @@ struct PlantIDFraming: View {
                 .foregroundStyle(DesignColor.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("plant-id-framing-hint")
-            if !hasSource {
+            if presence == .missing {
                 PlantIDModelStatus(packs: packs)
+            } else if presence == .checking {
+                // why Identify is still dimmed (a moment after launch)
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Loading the identifier…")
+                        .font(.footnote)
+                        .foregroundStyle(DesignColor.secondaryInk)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("plant-id-checking")
             } else if let failed = session.prepareFailed {
                 Label(failed, systemImage: "exclamationmark.triangle")
                     .font(.footnote)

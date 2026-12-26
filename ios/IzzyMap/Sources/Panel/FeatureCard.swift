@@ -132,8 +132,8 @@ struct FeatureCard: View {
             KeyBox(hex: model.tables.soils?.units[s.code]?.color, opacity: 1)
         case .soilsUnmapped:
             SoilExtentMark()
-        case .pin:
-            // PinCard draws pins (PanelContent)
+        case .pin, .plant:
+            // PinCard and PlantLogCard draw these (PanelContent)
             EmptyView()
         case .tree:
             // the map's disc on a key box's white plate: treeGreen stays
@@ -160,7 +160,7 @@ struct FeatureCard: View {
             Text("Soils")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(DesignColor.secondaryInk)
-        case .pin:
+        case .pin, .plant:
             EmptyView()
         case let .tree(t):
             Text(t.isArea ? "Hobart significant trees" : "Hobart significant tree")
@@ -192,7 +192,7 @@ struct FeatureCard: View {
                     .font(.subheadline)
                     .foregroundStyle(DesignColor.secondaryInk)
             }
-        case .pin:
+        case .pin, .plant:
             EmptyView()
         case let .tree(t):
             let ref = model.tables.trees?.refs[t.ref]
@@ -218,6 +218,7 @@ struct FeatureCard: View {
         case let .soils(s): "Soil unit \(s.code), \(model.tables.soils?.units[s.code]?.name ?? "")"
         case .soilsUnmapped: "No soil mapping here. \(Self.unmappedSoilsNote)"
         case .pin: "Pin"
+        case .plant: "Logged plant"
         case let .tree(t):
             "Hobart significant tree, \(model.tables.trees?.refs[t.ref].map { [$0.common, $0.name].filter { !$0.isEmpty }.joined(separator: ", ") } ?? t.ref)"
         }
@@ -304,7 +305,7 @@ struct FeatureCard: View {
             let ref = trees?.refs[t.ref]
             return rows([("Address", ref?.address), ("Trees", ref?.trees.map { "\($0)" }),
                          ("Register", t.ref), ("Position", DisplayText.treePosition(code: t.accuracy))])
-        case .soils, .soilsUnmapped, .pin:
+        case .soils, .soilsUnmapped, .pin, .plant:
             // SoilFacts; the unmapped card says it all in its header
             return []
         }

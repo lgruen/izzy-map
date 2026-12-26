@@ -393,6 +393,16 @@ milestones, map-proof results); the design brief and language is
   `Config/Google.xcconfig`, docs/CI.md — none: no Google button).
   `Features.pins` (`Pins/Features.swift`) is the one switch. What leaves
   the device: `docs/PRIVACY.md` (keep it true when pins change).
+- **Plant log** (`docs/PLANT_LOG.md`; `Sources/PlantLog/`) — identified
+  plants she chose to keep, in the pins' store as record types of their own
+  (`LoggedPlant`, `LoggedPhoto`, `LoggedOriginal`; the pin records are
+  untouched): diary by day, tags, a page per plant, an ink leaf square on
+  the map (`PlantMarkPresenter`, runtime layers just below the pins).
+  `Features.plantLog` is on in every build since 2026-12-26 (schema in
+  CloudKit Production that day); off, the store's schema is exactly the
+  pins'. The community at a spot is read
+  from the TASVEG archive at display time (IzzyKit `VectorTile`), place
+  names from the bundled search index (`NearestPlace`), once, at saving.
 - `pipeline/` — data prep (bash/python via uv; tippecanoe/gdal/pmtiles
   from brew). PMTiles to `data/` (gitignored; packaged into
   `data/packs/<id>.aar` by `build_packs.py`); the small tables straight
@@ -757,11 +767,17 @@ milestones, map-proof results); the design brief and language is
   and "initializeCloudKitSchema: OK" in the console / Diagnostics "schema
   creation". Then Leo: CloudKit Console → Deploy Schema Changes to
   Production. First run 2026-11-23 on the Mac ("My Mac (Designed for
-  iPad)", `xcodebuild -allowProvisioningUpdates` with the App Store
+  iPad)"; for the plant log 2026-12-26 the same way, with `-pinsInMemory
+  YES` added: nothing else mirrors then, so the step waits until the app is
+  active and runs off the main thread — on a hotspot / in Low Data Mode the
+  blocking form always hits its 30 s limit; `xcodebuild` found the existing
+  profiles, no key needed; the result is in the unified log, "create iCloud
+  schema"; 2026-11: `xcodebuild -allowProvisioningUpdates` with the App Store
   Connect API key — the exact command approved by Leo; macOS opens the
   iOS app only inside its wrapper bundle); deployed 2026-11-24
   (CD_PinProject, CD_SavedPin, CD_PinPhoto, CD_PinPhotoOriginal +
-  indexes).
+  indexes) and 2026-12-26 (CD_LoggedPlant, CD_LoggedPhoto,
+  CD_LoggedOriginal).
 
 ## Native gotchas (map proof + milestone 1, 2026-11-03)
 
@@ -815,6 +831,24 @@ milestones, map-proof results); the design brief and language is
   compass-calibration prompt is allowed only in heading-up mode
   (`displayHeadingCalibration`, re-set in `didChange mode`). The arrow
   needs a valid heading: none on the simulator, so only a device shows it.
+- **"Not installed" before `PackStore.isResolved` means "not known yet"**
+  (2026-12-26, Leo's iPhone): the launch's pack lookup runs off the main
+  thread and lasts long enough on a device to open Identify and take a
+  screenshot (0.2–0.3 s in the simulator); Identify then said "The
+  identification model isn't on this iPhone yet · Get the model" about a
+  model that was there. Anything that reports a pack as missing checks
+  `isResolved` first (`PlantIDModelPresence`; Storage's `.checking`).
+  Diagnostics has the lookup's time per pack ("launch lookup"). Reproduce:
+  `-fakePacks … -fakePackLookup 3600`.
+- **Identify is offline by construction** (audit 2026-12-26): packs are
+  looked up locally before the server manifest is asked for, the model,
+  tables and reference photos are files, the location is GPS (≤ 4 s wait,
+  then without). Only the Understorey Network's own photos and web links
+  need a network; without them the plant sheet and thumbnails show the
+  reference photo with its credit (`PlantSheet.standIn`). Left to the
+  system: a library photo whose original is only in iCloud, and an app
+  update that needs a NEW `plantid` pack version (no identifier until it
+  has downloaded).
 - **Never do work on the main thread when Identify opens** (pack URL
   lookups, CLLocationManager creation, camera availability checks cost
   ~1 s on the device before build 12).
@@ -935,6 +969,14 @@ milestones, map-proof results); the design brief and language is
   leaf placeholder, never a broken image.
 - Cluster zoom for trees capped at 17 (a CBD cluster never jumps to street
   level).
+- Plant log (Izzy, 2026-12-26 — don't undo): nothing is kept unless she
+  taps "Keep in my plant log"; the log opens as a diary; plants have a map
+  mark of their own; tags, no projects. The place is where the PHOTO was
+  taken — the file's position, or the device's fix only for a photo just
+  taken in Identify; a library photo without one is "Place unknown", never
+  "where you are now" (which may still rank its suggestions). IzzyMap's
+  answer and shares are stored as given and stay visible after she
+  renames a plant.
 - Pins (`docs/PINS_PLAN.md` §4–6 + its "as built" notes; decided with
   Leo/critics 2026-11-24 — don't undo): a pin is labelled on the map only
   with a real title (Latin-1-folded, ≤ 40 chars); an untitled pin is
@@ -1130,6 +1172,13 @@ tree data sheets are fetched by the device straight from their publishers
 
 ## Status log
 
+- 2026-12-26: Plant log (`docs/PLANT_LOG.md`), Izzy's choices from an
+  options sheet: keep an identified plant, a diary by day with tags, a page
+  per plant, its own mark on the map; in the pins' store and iCloud. Also
+  Identify no longer calls the model missing during the launch's pack
+  lookup. Two adversarial reviews (Undo for a moved plant, shutter time and
+  place, one entry per photo, …). NOT yet verified by anyone: a real camera
+  photo, sync of the new records between two devices in Production.
 - 2026-11-24: Pins on in TestFlight builds (`docs/PINS_PLAN.md`) — saved
   points with title, note, colour, project and photos (camera or
   library); projects, archive, Recently deleted (30 days); long-press or

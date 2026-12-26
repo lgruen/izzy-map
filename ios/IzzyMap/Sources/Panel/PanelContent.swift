@@ -26,6 +26,8 @@ struct PanelContent: View {
                 Group {
                     if let pin = selection.pinID, let pins = model.pins {
                         PinCard(model: model, store: pins, pinID: pin)
+                    } else if let plant = selection.plantID, let log = model.plantLog {
+                        PlantLogCard(model: model, store: log, plantID: plant)
                     } else {
                         FeatureCard(model: model, selection: selection) { model.clearSelection() }
                     }

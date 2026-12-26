@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 import IzzyKit
 import Observation
@@ -35,6 +36,18 @@ final class PlantIDSession {
     private(set) var prepareFailed: String?
     /// A photo that couldn't be read.
     var photoError: String?
+    /// Whether the answer on screen is in the plant log (PlantLog/).
+    var logState: PlantLogState = .none
+    /// This photo's entry in the log, once it has one: the photo framed and
+    /// identified again updates it instead of adding a second.
+    var loggedID: UUID?
+    @ObservationIgnored var keepTask: Task<PlantLogState, Never>?
+    /// What the answer on screen was read with: a model arriving meanwhile
+    /// brings another table.
+    private(set) var resultLabels: [PlantIDLabel] = []
+    private(set) var modelID: String?
+    /// The device's fix behind `place`, when that is where she is now.
+    var locatedFix: CLLocation? { locator.fix }
     /// Bumped per result, for the haptic.
     private(set) var resultCount = 0
     /// The system camera is up (full screen over Identify, whose views then
@@ -151,6 +164,10 @@ final class PlantIDSession {
         self.photo = photo
         crop = Self.defaultCrop(aspect: photo.aspect)
         result = nil
+        logState = .none
+        loggedID = nil
+        keepTask = nil
+        encodeCapture(photo)
         step = .framing
         locate(photo)
     }
@@ -222,12 +239,20 @@ final class PlantIDSession {
                 let pixels = await Task.detached(priority: .userInitiated) { photo.pixels(in: crop) }.value
                 let r = try await engine.identify(pixels, location: point)
                 let labels = try await engine.labels()
+                var id: String?
+                if case let .files(dir) = engine.source {
+                    id = await Task.detached(priority: .userInitiated) { PlantIDModelIdentity.load(dir)?.id }.value
+                }
                 guard !Task.isCancelled else { return }
                 // the model changed meanwhile: its answer is dropped, the
                 // photo stays framed for the new one
                 guard self.engine === engine else { step = .framing; return }
                 self.labels = labels
+                resultLabels = labels
+                modelID = id
                 result = r
+                // a new answer: not kept until she says so
+                logState = .none
                 resultCount += 1
                 step = .result
             } catch is CancellationError {
@@ -240,5 +265,22 @@ final class PlantIDSession {
         }
     }
 
-    func label(_ i: Int) -> PlantIDLabel? { labels.indices.contains(i) ? labels[i] : nil }
+    func label(_ i: Int) -> PlantIDLabel? {
+        let table = result == nil ? labels : resultLabels
+        return table.indices.contains(i) ? table[i] : nil
+    }
+
+    /// A camera shot is held as its encoded file, not as a decoded image
+    /// (tens of MB beside the ~1.1 GB encoder), as soon as that is ready.
+    private func encodeCapture(_ photo: PlantIDPhoto) {
+        guard case let .camera(image, metadata, date, fix)? = photo.source else { return }
+        let display = photo.display
+        Task {
+            let made = await Task.detached(priority: .utility) {
+                try? PinPhotoPipeline.camera(image, metadata: metadata?.values, position: fix.map(PinPhotoPipeline.Position.init), date: date)
+            }.value
+            guard let made, self.photo?.display === display else { return }
+            self.photo?.source = .captured(made, date: date, fix: fix)
+        }
+    }
 }

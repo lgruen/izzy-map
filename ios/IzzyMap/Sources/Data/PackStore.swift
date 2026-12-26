@@ -118,6 +118,8 @@ final class PackStore {
     /// Assets mode: ~0.2–0.3 s after launch, see `launch`). Until then an
     /// empty `location` means "not known yet", not "nothing on the device".
     private(set) var isResolved = true
+    /// How long the launch's lookup took, whole and per pack (Diagnostics).
+    private(set) var lookupLine: String?
     /// Installed packs the system is updating in the background (a new
     /// version on the server): the fraction so far (0 until the first
     /// report). The pack stays `.installed` — its old version keeps serving
@@ -359,6 +361,7 @@ final class PackStore {
             store.system = ApplePackSystem()
             store.observeLifecycle()
             await store.boot(autoFetchCore: true, restoreQueue: true, hooks: true) {
+                store.lookupLine = Self.lookupLine(total: start.duration(to: .now), packs: store.lastFound?.took ?? [:])
                 logger.info("launch: \(store.states.filter { $0.value.isInstalled }.keys.map(\.rawValue).sorted(), privacy: .public) installed (\(start.duration(to: .now), privacy: .public))")
             }
         }
@@ -370,13 +373,16 @@ final class PackStore {
     /// (states from the system, the checkpointed queue resumed).
     static func testing(system: FakePackSystem, defaults: UserDefaults, tuning: Tuning,
                         background: (any ContinuedWork)? = nil, autoFetchCore: Bool = false,
-                        keptAlive: @escaping @MainActor () -> Bool = { false }, online: Bool = true) async -> PackStore {
+                        keptAlive: @escaping @MainActor () -> Bool = { false }, online: Bool = true,
+                        boots: Bool = true) async -> PackStore {
         let store = PackStore(mode: .assetPacks, location: DataLocation(origin: .assetPacks, archives: [:]),
                               states: Dictionary(uniqueKeysWithValues: Pack.allCases.map { ($0, .notInstalled) }),
                               system: system, tuning: tuning, defaults: defaults, background: background)
         store.keptAlive = keptAlive
         store.online = online
         store.isResolved = false
+        // `boots: false`: as in the first moments after a launch
+        guard boots else { return store }
         await store.boot(autoFetchCore: autoFetchCore, restoreQueue: true, hooks: false)
         return store
     }
@@ -1517,6 +1523,13 @@ final class PackStore {
         return ns.domain.contains("BAManaged") && ns.code == 0
     }
 
+    /// "3120 ms (topo 900, plantid 1840 ms)": the rest is the integrity check.
+    nonisolated static func lookupLine(total: Duration, packs: [Pack: Duration]) -> String {
+        func ms(_ d: Duration) -> Int { Int((d / .milliseconds(1)).rounded()) }
+        let each = Pack.allCases.compactMap { p in packs[p].map { "\(p.rawValue) \(ms($0))" } }
+        return "\(ms(total)) ms" + (each.isEmpty ? "" : " (\(each.joined(separator: ", ")) ms)")
+    }
+
     // MARK: Resolving files
 
     @concurrent nonisolated private static func resolveOffMain(_ system: any PackSystem) async -> PackResolution {
@@ -1716,12 +1729,22 @@ extension PackStore {
     convenience init(fake: FakePacks) {
         // the system's progress UI would cover the app in UI tests
         let background = UserDefaults.standard.bool(forKey: "fakePackBackgroundTask") ? AreaBackgroundTask.forPacks() : nil
-        self.init(mode: .fake, location: fake.location(), states: fake.states, system: fake.system(), background: background)
+        // `-fakePackLookup <seconds>`: the packs are looked up only then, as
+        // on a real launch (every state reads "not installed" until then)
+        let lookup = UserDefaults.standard.double(forKey: "fakePackLookup")
+        let pending = lookup > 0
+        self.init(mode: .fake, location: pending ? DataLocation(origin: .assetPacks, archives: [:]) : fake.location(),
+                  states: pending ? Dictionary(uniqueKeysWithValues: Pack.allCases.map { ($0, .notInstalled) }) : fake.states,
+                  system: fake.system(), background: background)
+        isResolved = !pending
         self.fake = fake
         queueKey = "packQueueFake"
         updates = fake.updates
         downloadSizes = PackSizes.nominal
-        Task { [weak self] in await self?.boot(autoFetchCore: false, restoreQueue: false, hooks: false) }
+        Task { [weak self] in
+            if pending { try? await Task.sleep(for: .seconds(lookup)) }
+            await self?.boot(autoFetchCore: false, restoreQueue: false, hooks: false)
+        }
     }
 }
 #endif

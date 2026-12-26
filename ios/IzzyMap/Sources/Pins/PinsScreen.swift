@@ -229,7 +229,8 @@ private struct PinsHome: View {
                             Text(PinsScreenText.sizeLine(pins: store.pins.count, photos: store.photoCount(store.pins),
                                                deleted: store.deletedPins.count
                                                    + store.deletedProjects.reduce(0) { $0 + store.pinsDeleted(with: $1).count },
-                                               size: size))
+                                               size: size)
+                                + (store.plants.isEmpty ? "" : ", with \(PlantLogText.count(store.plants.count)) in the plant log"))
                                 .monospacedDigit()
                                 .foregroundStyle(DesignColor.secondaryInk)
                                 .accessibilityIdentifier("pins-size")
@@ -861,6 +862,12 @@ struct PinsStorageSection: View {
                 Text(Self.title(pins: store.pins.count, projects: store.projects.count))
                     .foregroundStyle(DesignColor.ink)
                     .fixedSize(horizontal: false, vertical: true)
+                // the plant log lives in the same store: its photos count here
+                if !store.plants.isEmpty {
+                    Text("\(PlantLogText.count(store.plants.count)) in the plant log")
+                        .font(.subheadline)
+                        .foregroundStyle(DesignColor.secondaryInk)
+                }
                 StatusLine(symbol: StateSymbol.onDevice,
                            text: "On this \(DeviceNoun.current)" + (Self.size(Int(bytes)).map { " · \($0)" } ?? ""),
                            identifier: "pins-storage-status")

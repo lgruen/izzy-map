@@ -94,13 +94,13 @@ struct CompactPanelSheet: View {
                 detent = .large
             } else if let before = detentBeforeEditing {
                 detentBeforeEditing = nil
-                guard !model.search.isActive, model.movingPin == nil, detent == .large else { return }
+                guard !model.search.isActive, !model.isMovingMark, detent == .large else { return }
                 detent = before == .medium || before == .large ? before : fitDetent
             }
         }
         // moving a pin: the map is where she taps, the sheet at its glance
         // until the move ends (a field losing focus restores nothing)
-        .onChange(of: model.movingPin) { _, id in
+        .onChange(of: model.movingMark) { _, id in
             if id != nil {
                 detentBeforeEditing = nil
                 detent = fitDetent

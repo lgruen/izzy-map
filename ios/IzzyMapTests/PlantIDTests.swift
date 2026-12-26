@@ -109,7 +109,41 @@ struct PlantIDPhotoTests {
         #expect(Pack.refphotos.otherFiles == RefPhotoFiles.packPaths && Pack.refphotos.policy == .prefetch)
     }
 
+    /// Until the launch's lookup is done "not installed" means "not known
+    /// yet": Identify must not call the model missing (2026-12-26).
+    @Test func theModelIsNotCalledMissingBeforeTheLookup() {
+        #expect(PlantIDModelPresence.of(hasSource: false, resolved: false) == .checking)
+        #expect(PlantIDModelPresence.of(hasSource: false, resolved: true) == .missing)
+        #expect(PlantIDModelPresence.of(hasSource: true, resolved: true) == .here)
+        #expect(PlantIDModelPresence.of(hasSource: true, resolved: false) == .here)
+    }
+
+    /// Offline (or no answer) with none of the guide's photos stored: the
+    /// reference photo on the device stands in.
+    @Test func theReferencePhotoStandsInWhenTheGuidesCannotBeHad() {
+        #expect(PlantSheet.refStandsIn(guidePhotos: 0, stored: false, reachable: true))
+        #expect(PlantSheet.refStandsIn(guidePhotos: 3, stored: false, reachable: false))
+        #expect(!PlantSheet.refStandsIn(guidePhotos: 3, stored: true, reachable: false))
+        #expect(!PlantSheet.refStandsIn(guidePhotos: 3, stored: false, reachable: true))
+    }
+
     #if DEBUG
+    /// The same, from a store: just launched, then looked up.
+    @MainActor @Test func aJustLaunchedStoreIsChecking() async {
+        func presence(_ s: PackStore) -> PlantIDModelPresence {
+            .of(hasSource: PlantIDSession.source(packs: s) != nil, resolved: s.isResolved)
+        }
+        let defaults = UserDefaults(suiteName: "PlantIDTests-\(UUID().uuidString)")!
+        let launched = await PackStore.testing(system: FakePackSystem(installed: [.plantid]), defaults: defaults,
+                                               tuning: .init(), boots: false)
+        #expect(launched.state(.plantid) == .notInstalled)
+        #expect(presence(launched) == .checking)
+        let without = await PackStore.testing(system: FakePackSystem(installed: [.vector]), defaults: defaults, tuning: .init())
+        #expect(presence(without) == .missing)
+        launched.shutdown()
+        without.shutdown()
+    }
+
     @Test(arguments: ["species", "genus", "unsure", "mainland"])
     func fakeEngineGivesEachLadderStep(mode: String) async throws {
         let engine = PlantIDEngine(source: .fake(mode))

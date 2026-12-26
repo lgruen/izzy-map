@@ -22,6 +22,7 @@ enum PackDiagnostics {
         let volume = VolumeSpace.current()
         lines.append("free: \(volume.free.map { StorageText.size(Int($0)) } ?? "?") of \(volume.capacity.map { StorageText.size(Int($0)) } ?? "?")")
         lines.append("store: \(store.mode) · resolved \(store.isResolved) · BA unavailable \(store.backgroundAssetsUnavailable)")
+        lines.append("launch lookup: \(store.lookupLine ?? "none recorded")")
         lines.append("manifest: \(store.manifestLoaded ? "read" : "not read")\(store.manifestError.map { " · error \($0)" } ?? "")")
         for entry in store.catalogueLog { lines.append("catalogue: \(entry)") }
         lines.append("plant ID folder: \(store.plantIDDirectory?.path(percentEncoded: false) ?? "none")")

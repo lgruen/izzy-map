@@ -12,6 +12,13 @@ nonisolated enum Features {
     /// CloudKit's Development environment; TestFlight builds use `Pins/`
     /// and Production.
     static let pins = true
+
+    /// The plant log (docs/PLANT_LOG.md), in the pins' store. On in every
+    /// build since 2026-12-26: its record types (CD_LoggedPlant,
+    /// CD_LoggedPhoto, CD_LoggedOriginal) are deployed to CloudKit
+    /// Production. Off would mean: the store's schema is exactly the pins',
+    /// and nothing in the interface mentions the log.
+    static let plantLog = pins
 }
 
 /// Core Location's own latest position for the pin button. MapLibre

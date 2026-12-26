@@ -1,3 +1,4 @@
+import CoreLocation
 import IzzyKit
 import PhotosUI
 import SwiftUI
@@ -9,6 +10,11 @@ nonisolated enum PlantIDRoute: Hashable, Sendable {
     /// A label without a UN profile: name, family, the iNaturalist link.
     case noProfile(label: Int)
     case credits
+    /// The plant log, one of its plants, its Recently deleted.
+    case log
+    case logged(UUID)
+    case logSheet(PlantLogSheet)
+    case logDeleted
     /// The hidden pack Diagnostics (long-press "Model & training photos").
     case diagnostics
 }
@@ -26,6 +32,7 @@ struct PlantIDView: View {
 
     private var packs: PackStore { model.shared.packs }
     private var source: PlantIDSource? { PlantIDSession.source(packs: packs) }
+    private var presence: PlantIDModelPresence { .of(hasSource: source != nil, resolved: packs.isResolved) }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -49,7 +56,9 @@ struct PlantIDView: View {
                 }
         }
         // Escape: plant sheet / credits → the suggestions, then closes
-        .modalEscape(model, depth: path.count) { if !path.isEmpty { path.removeLast() } }
+        .modalEscape(model, depth: path.count + (model.plantNaming ? 1 : 0)) {
+            if model.plantNaming { model.plantNaming = false } else if !path.isEmpty { path.removeLast() }
+        }
         .onAppear {
             PlantIDOpenTiming.appeared()
             session.use(source)
@@ -76,10 +85,12 @@ struct PlantIDView: View {
     @ViewBuilder private var content: some View {
         switch session.step {
         case .capture:
-            PlantIDCapture(session: session, packs: packs, hasSource: source != nil,
+            PlantIDCapture(session: session, packs: packs, presence: presence, log: model.plantLog,
+                           openLogged: { path.append(.logged($0)) }, openLog: { path.append(.log) },
+                           fix: { model.usableFix },
                            showCredits: { path.append(.credits) }, showDiagnostics: { path.append(.diagnostics) })
         case .framing, .identifying:
-            PlantIDFraming(session: session, packs: packs, hasSource: source != nil)
+            PlantIDFraming(session: session, packs: packs, presence: presence)
         case .result:
             if let result = session.result {
                 PlantIDResults(model: model, session: session, result: result) { route in path.append(route) }
@@ -115,8 +126,21 @@ struct PlantIDView: View {
                                  p: session.result.flatMap { r in (r.candidates + r.genusSpecies).first { $0.label == label }?.p },
                                  ref: PlantIDRefPhotos.shared.photo(for: label, name: l.name))
             }
+        case .log:
+            if let log = model.plantLog {
+                PlantLogList(store: log, open: { path.append(.logged($0)) }, openDeleted: { path.append(.logDeleted) })
+            }
+        case let .logged(id):
+            if let log = model.plantLog {
+                PlantLogPage(model: model, store: log, plantID: id, openPlant: { path.append(.logSheet($0)) },
+                             gone: { if path.last == .logged(id) { path.removeLast() } })
+            }
+        case let .logSheet(sheet):
+            PlantLogGuideSheet(model: model, sheet: sheet)
+        case .logDeleted:
+            if let log = model.plantLog { PlantLogDeleted(store: log) }
         case .credits:
-            PlantIDCreditsView(source: source)
+            PlantIDCreditsView(source: source, presence: presence)
         case .diagnostics:
             PackDiagnosticsView(packs: packs)
         }
@@ -144,13 +168,36 @@ struct PlantIDView: View {
     #endif
 }
 
+/// Whether the identifier is on this device. After a launch the packs are
+/// looked up first (`PackStore.isResolved`); until then every pack reads
+/// "not installed", which means "not known yet": Identify opened in those
+/// moments said "isn't on this iPhone yet · Get the model" about a model
+/// that was there (iPhone, 2026-12-26).
+nonisolated enum PlantIDModelPresence: Equatable, Sendable {
+    case here
+    /// The packs are still being looked up: never call the model missing.
+    case checking
+    /// Looked up, and not usable here: `PlantIDModelStatus` says why.
+    case missing
+
+    static func of(hasSource: Bool, resolved: Bool) -> Self {
+        hasSource ? .here : resolved ? .missing : .checking
+    }
+}
+
 // MARK: - Capture
 
 /// Step 1: the camera or a photo from the library.
 struct PlantIDCapture: View {
     let session: PlantIDSession
     let packs: PackStore
-    let hasSource: Bool
+    let presence: PlantIDModelPresence
+    /// The plant log (nil while it is switched off) and the ways into it.
+    var log: PinStore? = nil
+    var openLogged: (UUID) -> Void = { _ in }
+    var openLog: () -> Void = {}
+    /// Where the map has her now: a photo taken here is taken there.
+    var fix: () -> CLLocation? = { nil }
     let showCredits: () -> Void
     var showDiagnostics: () -> Void = {}
     @State private var pick: PhotosPickerItem?
@@ -205,10 +252,12 @@ struct PlantIDCapture: View {
                         .font(.footnote)
                         .foregroundStyle(DesignColor.secondaryInk)
                 }
-                if !hasSource {
+                // (nothing while checking: the photo comes first anyway)
+                if presence == .missing {
                     PlantIDModelStatus(packs: packs)
                         .frame(maxWidth: 420)
                 }
+                if let log { RecentPlants(store: log, open: openLogged, seeAll: openLog) }
                 Button(action: showCredits) {
                     Label("Model & training photos", systemImage: "info.circle")
                         .font(.footnote)
@@ -223,11 +272,14 @@ struct PlantIDCapture: View {
             .frame(maxWidth: .infinity)
         }
         .fullScreenCover(isPresented: $showCamera) {
-            PlantIDCamera { image in
+            PlantIDCamera { image, metadata in
                 showCamera = false
                 session.cameraOpen = false
                 guard let image else { return }
-                load { try PlantIDPhoto.decode(camera: image) }
+                let metadata = metadata.map(PinStore.CameraMetadata.init)
+                let taken = PlantIDPhoto.shutterDate(metadata) ?? Date()
+                let at = fix().flatMap { PlantIDSession.names($0, at: taken) ? $0 : nil }
+                load { try PlantIDPhoto.decode(camera: image, metadata: metadata, date: taken, fix: at) }
             }
             .ignoresSafeArea()
         }
@@ -243,10 +295,17 @@ struct PlantIDCapture: View {
                     load { try PlantIDPhoto.decode(data) }
                 } catch {
                     loading = false
-                    session.reject("That photo couldn’t be opened.")
+                    session.reject(Self.unopened(online: Connectivity.shared.online))
                 }
             }
         }
+    }
+
+    /// The picker gave no photo. Offline the likely reason is "Optimise
+    /// iPhone Storage": the full photo is only in iCloud.
+    static func unopened(online: Bool) -> String {
+        online ? "That photo couldn’t be opened."
+            : "That photo couldn’t be opened. If the full photo is only in iCloud, it needs reception first."
     }
 
     private var label: some View {

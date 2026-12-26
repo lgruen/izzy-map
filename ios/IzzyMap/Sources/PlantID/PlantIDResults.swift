@@ -75,6 +75,7 @@ struct PlantIDResults: View {
                         .frame(width: (width - 32 - 40) * 0.5)
                         VStack(alignment: .leading, spacing: 24) {
                             headline
+                            keepInLog
                             ladder
                             candidates
                             footer
@@ -85,6 +86,7 @@ struct PlantIDResults: View {
                     VStack(alignment: .leading, spacing: 20) {
                         compare(width: width - 32)
                         headline
+                        keepInLog
                         locationLine
                         ladder
                         candidates
@@ -256,6 +258,14 @@ struct PlantIDResults: View {
         .accessibilityIdentifier("plant-id-answer")
     }
 
+    /// Nothing is kept unless she asks for it here.
+    @ViewBuilder private var keepInLog: some View {
+        if let log = model.plantLog {
+            KeepInLogRow(state: session.logState(in: log), updates: session.loggedID.flatMap(log.plant) != nil,
+                         unavailable: log.openFailed) { session.keepInLog(log, plant: plant) } open: { open(.logged($0)) }
+        }
+    }
+
     private var locationLine: some View {
         let effect = result.locationEffect
         let text: String = switch session.place {
@@ -285,7 +295,7 @@ struct PlantIDResults: View {
                 .foregroundStyle(DesignColor.ink)
                 .accessibilityAddTraits(.isHeader)
             ForEach(Array(genera.enumerated()), id: \.element.id) { i, g in
-                GenusBar(share: g, labels: session.labels, threshold: result.ladder.genus, showsThreshold: i == 0)
+                GenusBar(share: g, labels: session.resultLabels, threshold: result.ladder.genus, showsThreshold: i == 0)
             }
             Text(ladderCaption)
                 .font(.caption)
@@ -368,7 +378,7 @@ struct PlantIDResults: View {
                             Group {
                                 switch shown {
                                 case let .ref(ref): RefPhotoImage(photo: ref, side: 28, showsCaption: false, label: label(i))
-                                case let .guide(plant, _): PlantThumb(plant: plant, side: 28)
+                                case let .guide(plant, _): PlantThumb(plant: plant, side: 28, allowsStandIn: false)
                                 }
                             }
                             .frame(width: 28, height: 28)
@@ -600,7 +610,7 @@ struct CandidateRow: View {
                 if let ref {
                     RefPhotoImage(photo: ref, side: thumb, showsCaption: false, label: label)
                 } else if let plant {
-                    PlantThumb(plant: plant, side: thumb)
+                    PlantThumb(plant: plant, side: thumb, allowsStandIn: false)
                 } else {
                     NamePlate(label: label, side: thumb)
                 }

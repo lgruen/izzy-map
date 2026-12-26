@@ -45,6 +45,11 @@ actor PlantPhotoStore {
         storage.existing(.photos, photo.storedName) != nil
     }
 
+    /// The guide answered that this photo isn't there (this session).
+    func isRefused(_ photo: PlantPhoto) -> Bool {
+        photo.largeURL.map { failed.contains($0.absoluteString) } ?? true
+    }
+
     /// An image already decoded this session (no I/O; for first frames).
     nonisolated func cached(_ photo: PlantPhoto, size: Size, pixels: Int) -> UIImage? {
         memory.object(forKey: Self.key(photo, size, pixels) as NSString)

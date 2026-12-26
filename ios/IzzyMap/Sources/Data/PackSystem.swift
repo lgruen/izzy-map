@@ -74,6 +74,8 @@ nonisolated struct PackResolution: Sendable {
     /// Staged Subpaths.plist" for every pack, surviving reboots, while
     /// `descriptor(for:)` still opened every file at its full size.
     var blocked: Set<Pack> = []
+    /// How long each local pack's lookup took (Diagnostics: a slow launch).
+    var took: [Pack: Duration] = [:]
 }
 
 // MARK: - The real manager
@@ -156,8 +158,11 @@ nonisolated final class ApplePackSystem: PackSystem {
         var plantID: URL?
         var folders: [Pack: URL] = [:]
         var blocked: Set<Pack> = []
+        var took: [Pack: Duration] = [:]
         for pack in Pack.allCases {
+            let start = ContinuousClock.now
             guard manager.assetPackIsAvailableLocally(withID: pack.rawValue) else { continue }
+            defer { took[pack] = start.duration(to: .now) }
             systemLocal.insert(pack)
             var found: [Archive: URL] = [:]
             var refused = false
@@ -193,7 +198,7 @@ nonisolated final class ApplePackSystem: PackSystem {
             if let folder { folders[pack] = folder }
         }
         return PackResolution(location: DataLocation(origin: .assetPacks, archives: archives), installed: installed,
-                              systemLocal: systemLocal, plantID: plantID, outdated: outdated, folders: folders, blocked: blocked)
+                              systemLocal: systemLocal, plantID: plantID, outdated: outdated, folders: folders, blocked: blocked, took: took)
     }
 
     /// `url(for:)`, noting in `refused` when it throws.

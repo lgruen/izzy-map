@@ -167,6 +167,8 @@ nonisolated struct LayerState: Codable, Equatable, Sendable {
     /// adding a pin turns them back on (a pin she just made is never
     /// invisible).
     var pins = true
+    /// Logged plants' marks (PlantLog/), on by default like the pins.
+    var plants = true
 
     static let `default` = LayerState()
 
@@ -182,7 +184,7 @@ nonisolated struct LayerState: Codable, Equatable, Sendable {
         }
     }
 
-    private enum CodingKeys: String, CodingKey { case base, season, overlay, strength, relief, reliefTouched, trees, pins }
+    private enum CodingKeys: String, CodingKey { case base, season, overlay, strength, relief, reliefTouched, trees, pins, plants }
     static let latestToken = "latest"
 
     /// Unknown or missing values fall back to the defaults one field at a
@@ -211,6 +213,7 @@ nonisolated struct LayerState: Codable, Equatable, Sendable {
         }
         trees = (try? c.decodeIfPresent(Bool.self, forKey: .trees)) ?? d.trees
         pins = (try? c.decodeIfPresent(Bool.self, forKey: .pins)) ?? d.pins
+        plants = (try? c.decodeIfPresent(Bool.self, forKey: .plants)) ?? d.plants
         if let n = try? c.decodeIfPresent(Int.self, forKey: .season) {
             if Season.all.contains(where: { $0.year == n }) {
                 seasonYear = n == Season.all.last?.year ? nil : n
@@ -230,6 +233,7 @@ nonisolated struct LayerState: Codable, Equatable, Sendable {
         try c.encode(reliefTouched, forKey: .reliefTouched)
         try c.encode(trees, forKey: .trees)
         try c.encode(pins, forKey: .pins)
+        try c.encode(plants, forKey: .plants)
     }
 
     /// The strength actually drawn (pre-1750 has no Outlines).

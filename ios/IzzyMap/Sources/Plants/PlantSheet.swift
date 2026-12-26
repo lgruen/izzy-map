@@ -18,6 +18,10 @@ struct PlantSheet: View {
     @Environment(\.displayScale) private var displayScale
     @State private var width: CGFloat = 0
     @State private var page = 0
+    /// The guide's first photo couldn't be had (offline, weak signal, a
+    /// login page). Stays set until it HAS come (`retryGuide`), so a
+    /// flapping connection never swaps the photo back and forth.
+    @State private var guideFailed = false
     /// This sheet, as the full-screen photo viewer's opener.
     @State private var viewerID = UUID()
     @State private var distribution: [RecordCell]?
@@ -62,6 +66,9 @@ struct PlantSheet: View {
             if let plant { PhotoViewer(model: model, title: BotanicalNames.species(plant.name), photos: viewerPhotos(plant), page: $page) }
         }
         .accessibilityIdentifier("plant-sheet")
+        .task(id: GuideTry(online: Connectivity.shared.online, plant: plant?.id)) { await retryGuide() }
+        // one photo standing in for several, or back: from the first again
+        .onChange(of: plant.map { standIn($0) != nil }) { page = 0 }
         .task(id: plantID) {
             guard let catalog = await library.load() else { return }
             let key = self.key
@@ -76,10 +83,12 @@ struct PlantSheet: View {
 
     @ViewBuilder private func content(_ plant: Plant) -> some View {
         VStack(alignment: .leading, spacing: 20) {
-            if !plant.photos.isEmpty, width > 0 {
-                photos(plant)
-            } else if width > 0, let ref = PlantIDRefPhotos.shared.photo(forPlant: plant) {
-                refPhoto(ref, plant: plant)
+            if width > 0 {
+                if let ref = standIn(plant) {
+                    refPhoto(ref, plant: plant)
+                } else if !plant.photos.isEmpty {
+                    photos(plant)
+                }
             }
             titleBlock(plant)
             if !plant.flowering.isEmpty {
@@ -106,7 +115,8 @@ struct PlantSheet: View {
                 .accessibilityIdentifier("un-link")
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text(plant.photos.isEmpty ? PlantCredits.profiles : PlantCredits.plants)
+                // (a reference photo standing in carries its own credit)
+                Text(plant.photos.isEmpty || standIn(plant) != nil ? PlantCredits.profiles : PlantCredits.plants)
                 Text(PlantCredits.records)
             }
             .font(.caption)
@@ -117,12 +127,46 @@ struct PlantSheet: View {
 
     // MARK: Photos
 
+    /// The plant-ID reference photo, where it stands in for the guide's:
+    /// the guide has none, or none of them is on this device and they can't
+    /// be had now. (A photo that is here beats "it needs reception".)
+    private func standIn(_ plant: Plant) -> PlantIDRefPhoto? {
+        let stored = plant.photos.contains { PlantPhotoStore.shared.isStored($0) }
+        guard Self.refStandsIn(guidePhotos: plant.photos.count, stored: stored,
+                               reachable: Connectivity.shared.online && !guideFailed) else { return nil }
+        return PlantIDRefPhotos.shared.photo(forPlant: plant)
+    }
+
+    /// Offline: the guide is out of reach. Back online: its first photo is
+    /// fetched behind the stand-in, which goes once it is here (or once
+    /// the guide answers that it's gone and has others to show).
+    private func retryGuide() async {
+        guard Connectivity.shared.online else { guideFailed = true; return }
+        guard guideFailed, let plant, let first = plant.photos.first else { return }
+        let fetched = await PlantPhotoStore.shared.image(first, size: .large, pixels: Int((width - 32) * displayScale))
+        guard !Task.isCancelled else { return }
+        let gone = await PlantPhotoStore.shared.isRefused(first)
+        if fetched != nil || (gone && plant.photos.count > 1) { guideFailed = false }
+    }
+
+    private struct GuideTry: Hashable {
+        let online: Bool
+        let plant: Int?
+    }
+
+    nonisolated static func refStandsIn(guidePhotos: Int, stored: Bool, reachable: Bool) -> Bool {
+        guidePhotos == 0 || (!stored && !reachable)
+    }
+
     private func photos(_ plant: Plant) -> some View {
         let plateWidth = width - 32
         return VStack(alignment: .leading, spacing: 6) {
             TabView(selection: $page) {
                 ForEach(Array(plant.photos.enumerated()), id: \.offset) { i, photo in
-                    PlantPhotoPlate(photo: photo, shape: plant.silhouette, width: plateWidth)
+                    PlantPhotoPlate(photo: photo, shape: plant.silhouette, width: plateWidth) { gone in
+                        // gone for good and there are others: the pager stays
+                        if i == 0, !gone || plant.photos.count == 1 { guideFailed = true }
+                    }
                         .modifier(OpensViewer(open: openViewer))
                         .tag(i)
                         .accessibilityLabel("Photo \(i + 1) of \(plant.photos.count), \(plant.name). \(photo.caption)")
@@ -142,8 +186,8 @@ struct PlantSheet: View {
         }
     }
 
-    /// No photo in the guide: the plant-ID reference photo stands in, with
-    /// its own credit (author, licence, source) and what it shows.
+    /// No photo from the guide (`standIn`): the plant-ID reference photo,
+    /// with its own credit (author, licence, source) and what it shows.
     private func refPhoto(_ ref: PlantIDRefPhoto, plant: Plant) -> some View {
         let plateWidth = width - 32
         return VStack(alignment: .leading, spacing: 6) {
@@ -174,7 +218,8 @@ struct PlantSheet: View {
     private func viewerPhotos(_ plant: Plant) -> [ViewerPhoto] {
         let plateWidth = width - 32
         let platePixels = Int(plateWidth * displayScale)
-        if !plant.photos.isEmpty {
+        let ref = standIn(plant)
+        if ref == nil, !plant.photos.isEmpty {
             return plant.photos.map { photo in
                 ViewerPhoto(
                     id: photo.storedName,
@@ -184,7 +229,7 @@ struct PlantSheet: View {
                 )
             }
         }
-        guard let ref = PlantIDRefPhotos.shared.photo(forPlant: plant) else { return [] }
+        guard let ref else { return [] }
         return [ViewerPhoto(
             id: ref.url.absoluteString,
             caption: refCaption(ref),

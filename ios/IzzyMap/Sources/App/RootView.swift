@@ -141,7 +141,7 @@ struct RootView: View {
                     .transition(.opacity)
             }
 
-            if model.movingPin != nil {
+            if model.isMovingMark {
                 PinMoveBar(model: model)
                     .frame(maxWidth: 440)
                     .reportFrame(.framingBar, into: $chromeFrames)
@@ -168,7 +168,7 @@ struct RootView: View {
             // controls; card layout: centred in the map area between the
             // card and the controls
             MapStatusStack(model: model, reduceMotion: reduceMotion,
-                           showsModeBar: model.spotlight != nil || model.isFraming || model.movingPin != nil,
+                           showsModeBar: model.spotlight != nil || model.isFraming || model.isMovingMark,
                            frames: $chromeFrames, showsUndo: !usesSheet)
                 .frame(maxWidth: 440)
                 .padding(.leading, usesSheet ? Self.margin : 2 * Self.margin + cardWidth)
@@ -180,7 +180,7 @@ struct RootView: View {
         .animation(.snappy, value: model.isFraming)
         .animation(.snappy, value: showsSetupCard)
         .animation(.snappy, value: model.spotlight?.code)
-        .animation(.snappy, value: model.movingPin)
+        .animation(.snappy, value: model.isMovingMark)
         .animation(.snappy, value: model.pinUndo)
         // a pin placed (long-press, the pin button): a light tap
         .sensoryFeedback(.impact(weight: .light), trigger: model.pinPlacedCount)
@@ -388,6 +388,7 @@ private struct MapLayer: View {
         MapView(model: model, chrome: chrome, trackingMode: trackingMode, hasSelection: hasSelection,
                 layers: layers, keyHighlight: keyHighlight, spotlight: spotlight, searchPin: model.search.pin,
                 areaFocus: model.areaFocus, pinsRevision: model.pins?.revision ?? 0, selectedPin: model.selection?.pinID,
+                selectedPlant: model.selection?.plantID,
                 locationRequest: model.locationRequest, pinFocus: model.pinFocus, pinsFit: model.pinsFit,
                 pinReveal: model.pinRevealRequest)
             .ignoresSafeArea()

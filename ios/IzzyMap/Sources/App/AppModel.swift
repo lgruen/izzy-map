@@ -55,6 +55,8 @@ nonisolated enum SelectedFeature: Equatable, Sendable {
     case tree(TreeSelection)
     /// A saved pin, by its record id (Pins/).
     case pin(UUID)
+    /// A logged plant, by its record id (PlantLog/).
+    case plant(UUID)
 }
 
 nonisolated struct FeatureSelection: Equatable, Identifiable, Sendable {
@@ -72,6 +74,12 @@ nonisolated struct FeatureSelection: Equatable, Identifiable, Sendable {
 
     var pinID: UUID? {
         if case let .pin(id) = feature { return id }
+        return nil
+    }
+
+    /// A logged plant's card (belongs to no layer either).
+    var plantID: UUID? {
+        if case let .plant(id) = feature { return id }
         return nil
     }
 
@@ -194,6 +202,9 @@ nonisolated enum Presentation: String, Identifiable, Sendable {
     /// Pins and their projects (Pins/PinsScreen.swift); only while
     /// `Features.pins` is on.
     case pins
+    /// The plant log (PlantLog/PlantLogScreen.swift); only while
+    /// `Features.plantLog` is on.
+    case plantLog
     var id: String { rawValue }
 
     var title: String {
@@ -203,6 +214,7 @@ nonisolated enum Presentation: String, Identifiable, Sendable {
         case .attribution: "Map Credits"
         case .areaSetup: "Detailed area"
         case .pins: "Pins"
+        case .plantLog: "Plant log"
         }
     }
 }
@@ -284,7 +296,7 @@ final class AppModel {
             guard layers != oldValue else { return }
             if layers.overlay != oldValue.overlay {
                 keyHighlight = nil
-                if let selection, !selection.isTree, !selection.isPin { clearSelection() }
+                if let selection, !selection.isTree, !selection.isPin, selection.plantID == nil { clearSelection() }
             }
             if layers.trees != oldValue.trees, selection?.isTree == true { clearSelection() }
             // pins hidden: not tappable, so no pin card stays open (nor a move)
@@ -292,6 +304,7 @@ final class AppModel {
                 movingPin = nil
                 if selection?.isPin == true { clearSelection() }
             }
+            if layers.plants != oldValue.plants, !layers.plants, selection?.plantID != nil { clearSelection() }
         }
     }
 
@@ -348,6 +361,7 @@ final class AppModel {
             }
             // closing the card or selecting something else ends a move
             if let moving = movingPin, selection?.pinID != moving { movingPin = nil }
+            if selection != nil { movingPlant = nil }
         }
     }
     /// Views pushed over the card (group list, plant sheet), oldest first.
@@ -496,6 +510,7 @@ final class AppModel {
         // over a sheet of the card's own (its project editor), the reader or
         // a photo: UIKit would refuse it, leaving `modal` set with nothing up
         if presentation == .pins, !canPresentPins { return }
+        if presentation == .plantLog, plantLog == nil || !canPresentPins { return }
         // the iPad's Layers popover goes first; its sheet follows once the
         // popover has gone (`layersDidDisappear`) — presenting the root's
         // sheet while the popover is still dismissing can be refused
@@ -548,7 +563,7 @@ final class AppModel {
         if photoViewer != nil { return .closePhoto }
         if let modal { return modalDepth > 0 ? .modalBack : .dismiss(modal.presentation) }
         if isFraming { return .cancelFraming }
-        if movingPin != nil { return .cancelPinMove }
+        if isMovingMark { return .cancelPinMove }
         if search.fieldFocused { return .leaveSearchField }
         if search.isActive { return .closeSearch }
         if selection?.isPin == true, pinProjectForm { return .closeProjectForm }
@@ -620,6 +635,7 @@ final class AppModel {
         cancelPendingPin()
         modal = nil
         movingPin = nil
+        movingPlant = nil
         endSpotlight()
         if search.isActive { search.end() }
         clearSelection()
@@ -663,6 +679,14 @@ final class AppModel {
     var movingPin: UUID? {
         didSet { if movingPin != nil { cancelPendingPin() } }
     }
+    /// Setting where this logged plant grew: the next map tap (PlantLog/).
+    var movingPlant: UUID? {
+        didSet { if movingPlant != nil { cancelPendingPin() } }
+    }
+    /// The log's "What is it?" picker is up (Escape closes it first).
+    var plantNaming = false
+    /// The plant the log opens at (a card's "Open in plant log").
+    @ObservationIgnored var plantLogTarget: UUID?
     /// A new pin's card opens with its title field focused (long-press).
     var pinTitleFocus: UUID?
     /// Bumped when a pin is placed (the light haptic's trigger).
@@ -785,7 +809,21 @@ final class AppModel {
         var pinCount = 0
         /// A move, not a delete: where the pin was, and how it was placed.
         var movedFrom: PinSpot? = nil
+        /// A logged plant's place set or moved: what it was (PlantLog/).
+        var plant: PlantSpot? = nil
         let serial: Int
+    }
+
+    /// A logged plant's place as it was before a tap changed it.
+    nonisolated struct PlantSpot: Equatable, Sendable {
+        let plant: UUID
+        let latitude: Double?
+        let longitude: Double?
+        let accuracy: Double?
+        /// `LoggedPlant.Placement` raw value.
+        let placedBy: String
+        let place: String
+        let area: String
     }
 
     /// A pin's position as placed (what Undo of a move puts back).

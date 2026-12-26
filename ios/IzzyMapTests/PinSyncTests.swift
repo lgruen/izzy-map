@@ -200,7 +200,7 @@ private func freshDefaults() -> UserDefaults {
 
     /// Storage's footer claims iCloud only when the status says it synced.
     @Test func theStorageFooterFollowsTheStatus() {
-        let base = "Your pins, notes, photos and projects, kept on this iPhone and in its backups"
+        let base = "Your pins, notes, photos and projects\(Features.plantLog ? ", and your plant log," : ",") kept on this iPhone and in its backups"
         #expect(PinSyncText.storageFooter(.localOnly, now: t0, device: "iPhone") == base + ".")
         #expect(PinSyncText.storageFooter(.synced(t0), now: t0, device: "iPhone") == base + ", and synced with your iCloud.")
         #expect(PinSyncText.storageFooter(.starting, now: t0, device: "iPhone") == base + ". iCloud sync is on.")

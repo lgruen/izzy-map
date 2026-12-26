@@ -21,6 +21,7 @@ nonisolated enum PinCloud {
     /// The models the store holds (`PinStore.schema`, the schema creation).
     static var modelTypes: [any PersistentModel.Type] {
         [PinProject.self, SavedPin.self, PinPhoto.self, PinPhotoOriginal.self]
+            + (Features.plantLog ? [LoggedPlant.self, LoggedPhoto.self, LoggedOriginal.self] : [])
     }
 
     /// A device build: only those carry the iCloud entitlements
@@ -297,12 +298,13 @@ nonisolated enum PinSyncStatus: Equatable, Sendable {
 nonisolated enum PinSyncText {
     /// "Last synced with iCloud · 2 min ago", "iCloud is off on this iPhone — pins
     /// stay here", "iCloud storage is full", "On this iPhone only", ….
-    static func line(_ status: PinSyncStatus, now: Date, device: String) -> String {
+    /// `what`: her things that stay here ("pins", the plant log's "plants").
+    static func line(_ status: PinSyncStatus, now: Date, device: String, what: String = "pins") -> String {
         switch status {
         case .localOnly: "On this \(device) only"
-        case .accountOff: "iCloud is off on this \(device) — pins stay here"
-        case .restricted: "iCloud is restricted on this \(device) — pins stay here"
-        case .needsAttention: "Sign in to iCloud again in Settings — pins stay here"
+        case .accountOff: "iCloud is off on this \(device) — \(what) stay here"
+        case .restricted: "iCloud is restricted on this \(device) — \(what) stay here"
+        case .needsAttention: "Sign in to iCloud again in Settings — \(what) stay here"
         case .problem(.storageFull): "iCloud storage is full"
         case .problem(.notSignedIn): "Not signed in to iCloud"
         case .problem(.offline): "Waiting for a connection"
@@ -314,7 +316,7 @@ nonisolated enum PinSyncText {
 
     /// Storage's Pins footer: where her pins are kept, as the status says.
     static func storageFooter(_ status: PinSyncStatus, now: Date, device: String) -> String {
-        let base = "Your pins, notes, photos and projects, kept on this \(device) and in its backups"
+        let base = "Your pins, notes, photos and projects\(Features.plantLog ? ", and your plant log," : ",") kept on this \(device) and in its backups"
         switch status {
         case .localOnly: return base + "."
         case .synced: return base + ", and synced with your iCloud."
@@ -450,6 +452,7 @@ final class PinSync {
 /// in the footer's own type like the size line under it.
 struct PinSyncLine: View {
     let sync: PinSync?
+    var what = "pins"
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -458,7 +461,7 @@ struct PinSyncLine: View {
                 Image(systemName: status.symbol(device: DeviceNoun.current))
                     .imageScale(.small)
                     .accessibilityHidden(true)
-                Text(PinSyncText.line(status, now: context.date, device: DeviceNoun.current))
+                Text(PinSyncText.line(status, now: context.date, device: DeviceNoun.current, what: what))
                     .monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("pins-sync-status")
@@ -490,6 +493,7 @@ enum PinDiagnostics {
         out.append("CloudKit environment (guess): \(environment)")
         let c = store.localCounts()
         out.append("local rows: projects \(c.projects) (\(c.deletedProjects) deleted) · pins \(c.pins) (\(c.deletedPins) deleted) · photos \(c.photos) · originals \(c.originals)")
+        out.append(Features.plantLog ? "plant log: \(store.plants.count) (\(store.deletedPlants.count) deleted)" : "plant log: off in this build")
         if let sync = store.sync {
             out.append("iCloud account: \(sync.account.line)\(sync.accountChecked.map { " · checked \($0.formatted(.iso8601))" } ?? "")"
                        + (accountFresh ? "" : " (refreshing — no answer within 5 s, this is the previous one)"))

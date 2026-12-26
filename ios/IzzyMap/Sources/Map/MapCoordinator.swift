@@ -43,6 +43,9 @@ final class MapCoordinator: NSObject {
     let searchPins: SearchPinPresenter
     /// Saved pins' runtime layers (Pins/PinPresenter.swift).
     let pinMarks = PinPresenter()
+    /// Logged plants' (PlantLog/PlantLogMap.swift), below them.
+    let plantMarks = PlantMarkPresenter()
+    private var shownPlant: UUID?
     /// The pin the selection ring is drawn on, and where.
     private var ringedPin: (id: UUID, latitude: Double, longitude: Double, colour: String)?
     private var appliedLocationRequest = 0
@@ -299,6 +302,25 @@ final class MapCoordinator: NSObject {
 
     // MARK: Pins
 
+    /// Logged plants: their source follows the store and the selection. The
+    /// selected one is drawn larger in its red frame, so whatever the map
+    /// outlined before goes. A plant deleted or without a place any more
+    /// closes its card.
+    func apply(plants store: PinStore?, selectedPlant: UUID?, to map: MLNMapView) {
+        guard let store else { return }
+        plantMarks.apply(store, visible: model.layers.plants, selected: selectedPlant, to: map)
+        if shownPlant != selectedPlant {
+            shownPlant = selectedPlant
+            if selectedPlant != nil {
+                anchor = nil
+                showSelection(featureID: nil, shape: nil)
+            }
+        }
+        if let id = selectedPlant, store.plant(id)?.lat == nil {
+            Task { [model] in if model.selection?.plantID == id { model.clearSelection() } }
+        }
+    }
+
     /// The store changed or the selection did: the pins' source, and the
     /// ring on a selected pin (placed by the model — a long-press, the pin
     /// button, Undo — or moved). A selected pin that is gone (deleted on
@@ -306,9 +328,11 @@ final class MapCoordinator: NSObject {
     func apply(pins store: PinStore?, selectedPin: UUID?, to map: MLNMapView) {
         guard let store else { return }
         pinMarks.apply(store, visible: model.layers.pins, selected: selectedPin, to: map)
-        if revealGate.selected(selectedPin) {
+        // (a logged plant is kept in sight the same way)
+        let selectedMark = selectedPin ?? model.selection?.plantID
+        if revealGate.selected(selectedMark) {
             scheduleRevealPin(map)
-        } else if selectedPin == nil {
+        } else if selectedMark == nil {
             revealWork?.cancel()
             revealWork = nil
         }
@@ -356,7 +380,7 @@ final class MapCoordinator: NSObject {
     private func scheduleRevealPin(_ map: MLNMapView, waits: Int = 0) {
         revealWork?.cancel()
         revealWork = nil
-        guard model.selection?.pinID != nil, revealGate.armed else { return }
+        guard model.selectedMark != nil, revealGate.armed else { return }
         if waits == 0 { revealsScheduled += 1 }
         let item = DispatchWorkItem { [weak self, weak map] in
             MainActor.assumeIsolated {
@@ -387,11 +411,11 @@ final class MapCoordinator: NSObject {
     /// or following holds the camera, or when the sheet leaves too little
     /// map to show it in (the large detent).
     func revealSelectedPin(_ map: MLNMapView, animated: Bool = !UIAccessibility.isReduceMotionEnabled) {
-        guard revealGate.armed, let id = model.selection?.pinID, let pin = model.pins?.pin(id), pin.isOnMap,
-              model.movingPin == nil, model.trackingMode == .off, camera.flightUnderWay == nil,
+        guard revealGate.armed, let mark = model.selectedMark,
+              !model.isMovingMark, model.trackingMode == .off, camera.flightUnderWay == nil,
               let framing = appliedChrome?.visibleInsets else { return }
         let free = map.bounds.inset(by: framing)
-        let point = map.convert(CLLocationCoordinate2D(latitude: pin.lat, longitude: pin.lon), toPointTo: map)
+        let point = map.convert(CLLocationCoordinate2D(latitude: mark.latitude, longitude: mark.longitude), toPointTo: map)
         guard let shift = PinFraming.revealShift(pin: point, free: free) else { return }
         let centre = map.convert(map.centerCoordinate, toPointTo: map)
         let target = map.convert(CGPoint(x: centre.x - shift.dx, y: centre.y - shift.dy), toCoordinateFrom: map)
@@ -408,7 +432,7 @@ final class MapCoordinator: NSObject {
     func apply(pinReveal: Int, to map: MLNMapView) {
         guard pinReveal != appliedPinReveal else { return }
         appliedPinReveal = pinReveal
-        if revealGate.moved(model.selection?.pinID) { scheduleRevealPin(map) }
+        if revealGate.moved(model.selectedMark?.id) { scheduleRevealPin(map) }
     }
 
     private var appliedPinFocus: Int?
@@ -578,7 +602,7 @@ final class MapCoordinator: NSObject {
     /// a pin (the map's one job then is the frame / the next tap). On an
     /// existing pin it selects that one instead of stacking a second.
     private func longPress(at point: CGPoint) {
-        guard let map, model.pins != nil, !model.isFraming, model.movingPin == nil else { return }
+        guard let map, model.pins != nil, !model.isFraming, !model.isMovingMark else { return }
         if let id = PinPresenter.hit(at: point, in: map) {
             if model.selection?.pinID != id {
                 model.selectPin(id)
@@ -596,6 +620,11 @@ final class MapCoordinator: NSObject {
         tapStarted = .now
         #endif
 
+        // setting where a logged plant grew: this tap says it
+        if model.movingPlant != nil {
+            model.placePlant(at: map.convert(point, toCoordinateFrom: map))
+            return
+        }
         // moving a pin: this tap is its new spot
         if model.movingPin != nil {
             model.movePin(to: map.convert(point, toCoordinateFrom: map))
@@ -607,6 +636,11 @@ final class MapCoordinator: NSObject {
             guard model.selection?.pinID != id else { return }
             model.selectPin(id)
             ringPin(id)
+            return
+        }
+        // then a logged plant
+        if model.plantLog != nil, let id = PlantMarkPresenter.hit(at: point, in: map) {
+            if model.selection?.plantID != id { model.selectPlant(id) }
             return
         }
 
@@ -932,6 +966,9 @@ extension MapCoordinator: MLNMapViewDelegate {
         // … and with its own paint and none of the runtime layers: a soloed
         // community's fade and presence cells again
         spotlights.styleLoaded(mapView, model: model)
+        if let log = model.plantLog {
+            plantMarks.styleLoaded(mapView, store: log, visible: model.layers.plants, selected: model.selection?.plantID)
+        }
         if let pins = model.pins {
             pinMarks.styleLoaded(mapView, store: pins, visible: model.layers.pins, selected: model.selection?.pinID)
         }
