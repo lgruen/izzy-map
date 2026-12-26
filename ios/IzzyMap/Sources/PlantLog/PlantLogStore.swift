@@ -133,11 +133,21 @@ extension PinStore {
     }
 
     /// The same photo framed and identified again: its entry takes the new
-    /// answer and square; her note, tags, place and own name stay.
+    /// answer and square; her note, tags, place and the name she gave or
+    /// confirmed stay.
     func reanswer(_ id: UUID, _ draft: PlantLogDraft, thumbnail: UIImage) -> Bool {
         guard let plant = plant(id), let square = Self.squareJPEG(thumbnail) else { return false }
-        // "right" was said of the old answer
-        if plant.verdictKind == .right, plant.name != draft.name { plant.verdict = LoggedPlant.Verdict.open.rawValue }
+        let same = plant.answer == draft.answer.rawValue && PlantTags.same(plant.name, draft.name)
+        if plant.verdictKind == .right, !same {
+            if let species = plant.speciesName {
+                // "right" was said of the old answer: that stays its name
+                plant.verdict = LoggedPlant.Verdict.other.rawValue
+                plant.givenName = species
+                plant.givenCommon = plant.common
+            } else {
+                plant.verdict = LoggedPlant.Verdict.open.rawValue
+            }
+        }
         plant.answer = draft.answer.rawValue
         plant.name = draft.name
         plant.common = draft.common
@@ -146,9 +156,20 @@ extension PinStore {
         plant.modelID = draft.modelID
         if let photo = plant.photo {
             photo.thumbnail = square
-            PinThumbnails.forget(photo.id)
+            // thumbnails are cached by id, on her other devices too: a new
+            // picture is a new id
+            photo.id = UUID()
+        }
+        // kept before the fix from the shutter's moment had arrived
+        let placed = plant.placement == .unknown && plant.lat == nil ? draft.latitude.flatMap { lat in draft.longitude.map { (lat, $0) } } : nil
+        if let (lat, lon) = placed {
+            plant.lat = lat
+            plant.lon = lon
+            plant.accuracy = draft.accuracy
+            plant.placedBy = draft.placement.rawValue
         }
         plantTouched(plant)
+        if let (lat, lon) = placed { nameThePlace(id, latitude: lat, longitude: lon) }
         return true
     }
 
@@ -199,6 +220,10 @@ extension PinStore {
         plant.place = ""
         plant.area = ""
         plantTouched(plant)
+        nameThePlace(id, latitude: latitude, longitude: longitude)
+    }
+
+    private func nameThePlace(_ id: UUID, latitude: Double, longitude: Double) {
         Task {
             let name = await Self.placeName(latitude: latitude, longitude: longitude)
             // moved again, or deleted, meanwhile: that one's own lookup answers

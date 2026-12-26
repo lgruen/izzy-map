@@ -432,7 +432,7 @@ final class MapCoordinator: NSObject {
     func apply(pinReveal: Int, to map: MLNMapView) {
         guard pinReveal != appliedPinReveal else { return }
         appliedPinReveal = pinReveal
-        if revealGate.moved(model.selection?.pinID) { scheduleRevealPin(map) }
+        if revealGate.moved(model.selectedMark?.id) { scheduleRevealPin(map) }
     }
 
     private var appliedPinFocus: Int?

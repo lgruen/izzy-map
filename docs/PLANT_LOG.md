@@ -42,7 +42,7 @@ the map's data colours. Selected: larger, in the selection's red frame.
   she can set it. Never "where you are now" for a library photo.
 - Move and Set have Undo: a stray tap must not cost a GPS position.
 - One entry per photo: framed and identified again, it updates its entry
-  (note, tags, place and her own name stay).
+  (note, tags, place and a name she gave or confirmed stay).
 - A position rougher than 50 m says the community may be the one next door.
 - Date = the photo's; without one the entry says when it was logged.
 - IzzyMap's answer, share and matches are stored as given, with the model's

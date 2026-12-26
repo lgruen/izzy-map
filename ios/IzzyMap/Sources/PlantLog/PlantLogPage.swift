@@ -159,10 +159,7 @@ struct PlantLogPage: View {
         return PlantLogSheet(id: guide.id, key: guide.species ?? guide.name, latitude: here ? plant.lat : nil, longitude: here ? plant.lon : nil)
     }
 
-    private static func inTasmania(_ plant: LoggedPlant) -> Bool {
-        guard let lat = plant.lat, let lon = plant.lon else { return false }
-        return PlantIDModel.inTasmania(GeoPoint(longitude: lon, latitude: lat))
-    }
+    private static func inTasmania(_ plant: LoggedPlant) -> Bool { plant.isInTasmania }
 
     // MARK: Is it right?
 
@@ -409,7 +406,7 @@ struct PlantTagEditor: View {
             // going back, swiping the sheet away, leaving the app: what was
             // typed is kept
             .onDisappear { if !typed.isEmpty { add(typed) } }
-            .onChange(of: scenePhase) { _, phase in if phase != .active, !typed.isEmpty { add(typed) } }
+            .onChange(of: scenePhase) { _, phase in if phase == .background, !typed.isEmpty { add(typed) } }
     }
 
     @ViewBuilder private var editor: some View {

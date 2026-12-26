@@ -245,7 +245,7 @@ extension AppModel {
     func startPlacingPlant(_ id: UUID) {
         guard let plant = plantLog?.plant(id) else { return }
         leaveForMap()
-        if let lat = plant.lat, let lon = plant.lon {
+        if let lat = plant.lat, let lon = plant.lon, plant.isInTasmania {
             showPlantsLayer()
             pinsFit = PinsFit(target: .pin(latitude: lat, longitude: lon), serial: (pinsFit?.serial ?? 0) + 1)
         }

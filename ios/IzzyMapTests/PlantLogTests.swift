@@ -93,8 +93,24 @@ import UIKit
         s.setPlantNote(p, "By the gate")
         s.setPlantVerdict(p, right: true)
         #expect(s.reanswer(p.id, PlantLogDraft(answer: .species, name: "Orites revolutus", p: 0.8), thumbnail: image()))
-        #expect(s.plants.count == 1 && p.displayName == "Orites revolutus" && p.note == "By the gate")
-        #expect(p.verdictKind == .open)
+        // the name she confirmed stays hers; IzzyMap's new answer is noted
+        #expect(s.plants.count == 1 && p.displayName == "Telopea truncata" && p.note == "By the gate")
+        #expect(p.verdictKind == .other && p.name == "Orites revolutus")
+        #expect(s.reanswer(p.id, PlantLogDraft(answer: .unsure), thumbnail: image()))
+        #expect(p.displayName == "Telopea truncata")
+        // unconfirmed, the new answer is its name; a place found late fills in
+        let q = try await log(PlantLogDraft(answer: .species, name: "Telopea truncata"), in: s)
+        let picture = q.photo?.id
+        var late = PlantLogDraft(answer: .species, name: "Orites revolutus", p: 0.8)
+        late.latitude = -42.9
+        late.longitude = 147.2
+        late.placement = .gps
+        #expect(q.placement == .unknown && s.reanswer(q.id, late, thumbnail: image()))
+        #expect(q.displayName == "Orites revolutus" && q.verdictKind == .open && q.photo?.id != picture)
+        #expect(q.lat == -42.9 && q.placement == .gps)
+        // a known place stays
+        late.latitude = -41
+        #expect(s.reanswer(q.id, late, thumbnail: image()) && q.lat == -42.9)
         let session = PlantIDSession()
         session.logState = .saved(p.id)
         #expect(session.logState(in: s) == .saved(p.id))

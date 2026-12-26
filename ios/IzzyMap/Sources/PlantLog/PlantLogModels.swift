@@ -90,6 +90,11 @@ nonisolated final class LoggedPlant {
     var placement: Placement { Placement(rawValue: placedBy) ?? .unknown }
     var answerKind: Answer { Answer(rawValue: answer) ?? .unsure }
     var verdictKind: Verdict { Verdict(rawValue: verdict) ?? .open }
+    /// Its place is on the app's map.
+    var isInTasmania: Bool {
+        guard let lat, let lon else { return false }
+        return PlantIDModel.inTasmania(GeoPoint(longitude: lon, latitude: lat))
+    }
     var tagList: [String] { PlantTags.parse(tags) }
     var candidateList: [LoggedCandidate] { LoggedCandidate.decode(candidates) }
     var placeName: PlaceName { PlaceName(name: place, area: area) }
