@@ -368,7 +368,7 @@ struct PlantIDResults: View {
                             Group {
                                 switch shown {
                                 case let .ref(ref): RefPhotoImage(photo: ref, side: 28, showsCaption: false, label: label(i))
-                                case let .guide(plant, _): PlantThumb(plant: plant, side: 28)
+                                case let .guide(plant, _): PlantThumb(plant: plant, side: 28, allowsStandIn: false)
                                 }
                             }
                             .frame(width: 28, height: 28)
@@ -600,7 +600,7 @@ struct CandidateRow: View {
                 if let ref {
                     RefPhotoImage(photo: ref, side: thumb, showsCaption: false, label: label)
                 } else if let plant {
-                    PlantThumb(plant: plant, side: thumb)
+                    PlantThumb(plant: plant, side: thumb, allowsStandIn: false)
                 } else {
                     NamePlate(label: label, side: thumb)
                 }

@@ -47,6 +47,30 @@ final class PlantIDUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["plant-id-results"].appears(within: wait), "results")
     }
 
+    /// Identify opened before the launch's pack lookup is done (here it
+    /// never is): no "isn't on this iPhone yet · Get the model", and the
+    /// framing step says why Identify is still dimmed.
+    @MainActor
+    func testIdentifyDuringThePackLookupNeverSaysTheModelIsMissing() throws {
+        let app = offlineApp(["-fakePacks", "vector,topo,relief,plantid,refphotos", "-fakePackLookup", "3600",
+                              "-plantIDPickStub", "YES", "-plantIDLocation", " -42.88,147.32", "-stubNetwork", "offline"])
+        app.launch()
+        let wait = patience(20)
+        let button = app.buttons["plant-id-button"]
+        XCTAssertTrue(eventually(wait) { button.isHittable }, "the Identify button")
+        button.tap()
+        let library = app.buttons["plant-id-library"]
+        XCTAssertTrue(library.appears(within: wait))
+        XCTAssertFalse(app.descendants(matching: .any)["plant-id-model-status"].exists, "no word on the model yet")
+        XCTAssertFalse(app.buttons["plant-id-get-model"].exists)
+        attachScreenshot("plant-id-capture-checking")
+        library.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["plant-id-checking"].appears(within: wait), "why Identify waits")
+        XCTAssertFalse(app.descendants(matching: .any)["plant-id-model-status"].exists)
+        XCTAssertFalse(app.buttons["plant-id-identify"].isEnabled)
+        attachScreenshot("plant-id-framing-checking")
+    }
+
     @MainActor
     func testLibraryPhotoToSpeciesAndPlantSheet() throws {
         let app = launch("species")

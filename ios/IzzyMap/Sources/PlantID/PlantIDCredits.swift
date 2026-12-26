@@ -76,6 +76,7 @@ nonisolated struct PlantIDRefCredits: Decodable, Sendable {
 /// and every observer, searchable (CC BY / BY-NC attribution, LICENSING.md).
 struct PlantIDCreditsView: View {
     let source: PlantIDSource?
+    let presence: PlantIDModelPresence
     @State private var credits: PlantIDCredits?
     @State private var failed = false
     @State private var query = ""
@@ -216,8 +217,11 @@ struct PlantIDCreditsView: View {
             guard let dir = refPhotos.folder else { refCredits = nil; return }
             refCredits = await Task.detached(priority: .utility) { PlantIDRefCredits.load(dir) }.value
         }
-        .task {
-            guard credits == nil, case let .files(dir) = source else { failed = true; return }
+        // again when the model turns up (opened before the packs were looked up)
+        .task(id: presence) {
+            guard credits == nil, presence != .checking else { return }
+            guard case let .files(dir) = source else { failed = true; return }
+            failed = false
             identity = await Task.detached(priority: .utility) { PlantIDModelIdentity.load(dir) }.value
             do { credits = try await Task.detached(priority: .userInitiated) { try PlantIDCredits.load(dir) }.value } catch {
                 failed = true

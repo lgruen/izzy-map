@@ -615,6 +615,10 @@ screenshots of each in `StatesTests.testStateShots`):
   ink while it is up. OK, or doing any of the three, puts it away for good
   (`welcomeSeen`). No pages, no carousel, nothing pulses. Location is still
   asked on the first Locate tap.
+- **Not known yet is not missing.** Until the launch's pack lookup is done
+  nothing calls a pack missing: Storage says "Checking…", Identify's first
+  screen says nothing (the photo comes first anyway) and its framing step
+  "Loading the identifier…" beside the dimmed button.
 - **Loading.** Plants section: "Loading plants…" with a small spinner in the
   summary row. No skeletons.
 - **Offline.** No global banner — offline is normal. Only what needs the

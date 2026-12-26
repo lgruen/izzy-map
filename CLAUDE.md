@@ -815,6 +815,24 @@ milestones, map-proof results); the design brief and language is
   compass-calibration prompt is allowed only in heading-up mode
   (`displayHeadingCalibration`, re-set in `didChange mode`). The arrow
   needs a valid heading: none on the simulator, so only a device shows it.
+- **"Not installed" before `PackStore.isResolved` means "not known yet"**
+  (2026-12-26, Leo's iPhone): the launch's pack lookup runs off the main
+  thread and lasts long enough on a device to open Identify and take a
+  screenshot (0.2–0.3 s in the simulator); Identify then said "The
+  identification model isn't on this iPhone yet · Get the model" about a
+  model that was there. Anything that reports a pack as missing checks
+  `isResolved` first (`PlantIDModelPresence`; Storage's `.checking`).
+  Diagnostics has the lookup's time per pack ("launch lookup"). Reproduce:
+  `-fakePacks … -fakePackLookup 3600`.
+- **Identify is offline by construction** (audit 2026-12-26): packs are
+  looked up locally before the server manifest is asked for, the model,
+  tables and reference photos are files, the location is GPS (≤ 4 s wait,
+  then without). Only the Understorey Network's own photos and web links
+  need a network; without them the plant sheet and thumbnails show the
+  reference photo with its credit (`PlantSheet.standIn`). Left to the
+  system: a library photo whose original is only in iCloud, and an app
+  update that needs a NEW `plantid` pack version (no identifier until it
+  has downloaded).
 - **Never do work on the main thread when Identify opens** (pack URL
   lookups, CLLocationManager creation, camera availability checks cost
   ~1 s on the device before build 12).

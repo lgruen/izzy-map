@@ -26,6 +26,7 @@ struct PlantIDView: View {
 
     private var packs: PackStore { model.shared.packs }
     private var source: PlantIDSource? { PlantIDSession.source(packs: packs) }
+    private var presence: PlantIDModelPresence { .of(hasSource: source != nil, resolved: packs.isResolved) }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -76,10 +77,10 @@ struct PlantIDView: View {
     @ViewBuilder private var content: some View {
         switch session.step {
         case .capture:
-            PlantIDCapture(session: session, packs: packs, hasSource: source != nil,
+            PlantIDCapture(session: session, packs: packs, presence: presence,
                            showCredits: { path.append(.credits) }, showDiagnostics: { path.append(.diagnostics) })
         case .framing, .identifying:
-            PlantIDFraming(session: session, packs: packs, hasSource: source != nil)
+            PlantIDFraming(session: session, packs: packs, presence: presence)
         case .result:
             if let result = session.result {
                 PlantIDResults(model: model, session: session, result: result) { route in path.append(route) }
@@ -116,7 +117,7 @@ struct PlantIDView: View {
                                  ref: PlantIDRefPhotos.shared.photo(for: label, name: l.name))
             }
         case .credits:
-            PlantIDCreditsView(source: source)
+            PlantIDCreditsView(source: source, presence: presence)
         case .diagnostics:
             PackDiagnosticsView(packs: packs)
         }
@@ -144,13 +145,30 @@ struct PlantIDView: View {
     #endif
 }
 
+/// Whether the identifier is on this device. After a launch the packs are
+/// looked up first (`PackStore.isResolved`); until then every pack reads
+/// "not installed", which means "not known yet": Identify opened in those
+/// moments said "isn't on this iPhone yet · Get the model" about a model
+/// that was there (iPhone, 2026-12-26).
+nonisolated enum PlantIDModelPresence: Equatable, Sendable {
+    case here
+    /// The packs are still being looked up: never call the model missing.
+    case checking
+    /// Looked up, and not usable here: `PlantIDModelStatus` says why.
+    case missing
+
+    static func of(hasSource: Bool, resolved: Bool) -> Self {
+        hasSource ? .here : resolved ? .missing : .checking
+    }
+}
+
 // MARK: - Capture
 
 /// Step 1: the camera or a photo from the library.
 struct PlantIDCapture: View {
     let session: PlantIDSession
     let packs: PackStore
-    let hasSource: Bool
+    let presence: PlantIDModelPresence
     let showCredits: () -> Void
     var showDiagnostics: () -> Void = {}
     @State private var pick: PhotosPickerItem?
@@ -205,7 +223,8 @@ struct PlantIDCapture: View {
                         .font(.footnote)
                         .foregroundStyle(DesignColor.secondaryInk)
                 }
-                if !hasSource {
+                // (nothing while checking: the photo comes first anyway)
+                if presence == .missing {
                     PlantIDModelStatus(packs: packs)
                         .frame(maxWidth: 420)
                 }
@@ -243,10 +262,17 @@ struct PlantIDCapture: View {
                     load { try PlantIDPhoto.decode(data) }
                 } catch {
                     loading = false
-                    session.reject("That photo couldn’t be opened.")
+                    session.reject(Self.unopened(online: Connectivity.shared.online))
                 }
             }
         }
+    }
+
+    /// The picker gave no photo. Offline the likely reason is "Optimise
+    /// iPhone Storage": the full photo is only in iCloud.
+    static func unopened(online: Bool) -> String {
+        online ? "That photo couldn’t be opened."
+            : "That photo couldn’t be opened. If the full photo is only in iCloud, it needs reception first."
     }
 
     private var label: some View {

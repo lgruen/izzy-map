@@ -2,18 +2,24 @@ import IzzyKit
 import SwiftUI
 
 /// A square thumbnail, photo aspect-filled (data is square: no radius):
-/// the guide's photo, else — only when the guide has none — the plant-ID
-/// reference photo (the plant sheet then shows it with its credit); the
-/// growth-form pictogram until a photo arrives, and for good when there
-/// is none or the guide's can't be had (offline, not stored).
+/// the guide's photo, else — the guide has none, or offline with none of
+/// its photos stored — the plant-ID reference photo, exactly when the plant
+/// sheet shows it with its credit (`PlantSheet.standIn`); the growth-form
+/// pictogram until a photo arrives, and for good when there is neither.
 struct PlantThumb: View {
     let plant: Plant
     let side: CGFloat
+    /// false where the credit beside it is the guide's (Identify's lists,
+    /// which show a reference photo by their own rule).
+    var allowsStandIn = true
     @Environment(\.displayScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var image: UIImage?
     /// The plant `image` shows.
     @State private var loaded: Int?
+    /// `image` is the reference photo in the place of the guide's: replaced
+    /// as soon as the guide's can be had.
+    @State private var standsIn = false
 
     private var pixels: Int { Int(side * scale) }
 
@@ -34,8 +40,8 @@ struct PlantThumb: View {
         .overlay { Rectangle().strokeBorder(DesignColor.keyline.opacity(0.5), lineWidth: 0.5) }
         .accessibilityHidden(true)
         .task(id: PhotoLoad(id: plant.id, online: Connectivity.shared.online, refs: PlantIDRefPhotos.shared.revision)) {
-            if image != nil, loaded == plant.id { return }
-            if loaded != plant.id { image = nil }
+            if image != nil, loaded == plant.id, !standsIn { return }
+            if loaded != plant.id || standsIn { image = nil; standsIn = false }
             loaded = plant.id
             if let photo = plant.photos.first {
                 if let hit = PlantPhotoStore.shared.cached(photo, size: .thumb, pixels: pixels) {
@@ -44,12 +50,20 @@ struct PlantThumb: View {
                 }
                 let fetched = await PlantPhotoStore.shared.image(photo, size: .thumb, pixels: pixels)
                 guard !Task.isCancelled else { return }
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { image = fetched }
-                return
+                if let fetched {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { image = fetched }
+                    return
+                }
+                // online the sheet may still get it: no stand-in then
+                guard allowsStandIn, PlantSheet.refStandsIn(
+                    guidePhotos: plant.photos.count,
+                    stored: plant.photos.contains { PlantPhotoStore.shared.isStored($0) },
+                    reachable: Connectivity.shared.online) else { return }
             }
             guard let ref = PlantIDRefPhotos.shared.photo(forPlant: plant) else { return }
             await RefPhotoLoad.run(ref, pixels: pixels) { img in
                 guard let img else { return }
+                standsIn = !plant.photos.isEmpty
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { image = img }
             }
         }
@@ -64,6 +78,9 @@ struct PlantPhotoPlate: View {
     let photo: PlantPhoto
     let shape: PlantSilhouette
     let width: CGFloat
+    /// It couldn't be had (offline, or the fetch failed); true: the guide
+    /// answered that it isn't there.
+    var onMissing: (Bool) -> Void = { _ in }
     @Environment(\.displayScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var image: UIImage?
@@ -118,6 +135,11 @@ struct PlantPhotoPlate: View {
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
                 image = fetched
                 settled = true
+            }
+            if fetched == nil {
+                let gone = await PlantPhotoStore.shared.isRefused(photo)
+                guard !Task.isCancelled else { return }
+                onMissing(gone)
             }
         }
     }
