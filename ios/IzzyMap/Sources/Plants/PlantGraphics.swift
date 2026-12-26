@@ -96,12 +96,22 @@ struct ElevationDrawing: View {
     private var plot: Double { widthClass == .regular ? 180 : 140 }
     private var scale: ElevationScale { ElevationScale.choose(maxHeight: height.max, plotHeight: plot) }
 
+    /// What the drawing takes of the plot: up to the plant, the person or
+    /// the level line above it, and half a label — not the band left over
+    /// by the ladder of scales. The cut boot stands in the whole plot.
+    private func drawn(_ scale: ElevationScale) -> Double {
+        guard scale.showsFigure(plotHeight: plot) else { return plot }
+        let ppm = scale.pointsPerMetre
+        let level = scale.levelInterval.map { ceil(height.max / $0) * $0 } ?? 0
+        return min(plot, max(height.max, ScaleFigure.height, level) * ppm + 10)
+    }
+
     var body: some View {
         let scale = self.scale
         VStack(alignment: .leading, spacing: 8) {
             SheetHeading("Height")
             Canvas { ctx, size in draw(&ctx, size, scale) }
-                .frame(height: plot + 7)
+                .frame(height: drawn(scale) + 7)
                 .clipped()
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 ElevationScaleBar(scale: scale)
@@ -130,7 +140,7 @@ struct ElevationDrawing: View {
 
     private func draw(_ ctx: inout GraphicsContext, _ size: CGSize, _ scale: ElevationScale) {
         let ink = DesignColor.ink
-        let ground = plot
+        let ground = drawn(scale)
         let ppm = scale.pointsPerMetre
         let sil = Silhouette.of(shape)
         let showsFigure = scale.showsFigure(plotHeight: plot)

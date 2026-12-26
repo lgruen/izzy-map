@@ -301,6 +301,7 @@ nonisolated enum StyleBuilder {
     static let glyphs = "asset://glyphs/{fontstack}/{range}.pbf"
     static let boldFont = ["Noto Sans Bold"]
     static let regularFont = ["Noto Sans Regular"]
+    static let italicFont = ["Noto Sans Italic"]
 
     /// The outline's rings as one GeoJSON polygon set (line layer only:
     /// rings are drawn as they come, holes or not).

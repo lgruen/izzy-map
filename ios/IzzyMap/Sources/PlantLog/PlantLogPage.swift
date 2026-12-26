@@ -30,6 +30,8 @@ struct PlantLogPage: View {
             if let plant = store.plant(plantID) { content(plant) }
         }
         .scrollDismissesKeyboard(.interactively)
+        // as the guide's plant sheet: text fades out under the back button
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { if let plant = store.plant(plantID) { tools(plant) } }

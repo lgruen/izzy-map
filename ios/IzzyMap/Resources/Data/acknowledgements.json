@@ -53,8 +53,8 @@
   {
    "id": "noto-sans",
    "name": "Noto Sans",
-   "version": "Regular and Bold, Latin-1",
-   "role": "The typeface of the map’s labels (TASVEG codes, tree names), as signed-distance-field glyphs.",
+   "version": "Regular, Bold and Italic, Latin-1",
+   "role": "The typeface of the map’s labels (TASVEG codes, tree and plant names), as signed-distance-field glyphs.",
    "licence": "SIL Open Font License 1.1",
    "url": "https://notofonts.github.io",
    "notes": [
@@ -86,7 +86,8 @@
  ],
  "glyphs": {
   "Noto Sans Regular/0-255.pbf": "ef1f38a3f1978591e846e9eaddf8a54f7047f546fc6aaed7872cc53151a5de78",
-  "Noto Sans Bold/0-255.pbf": "f60ce4cb899455c2203bd8293b550394ade53ffce8032bf9cc7f59255e49259c"
+  "Noto Sans Bold/0-255.pbf": "f60ce4cb899455c2203bd8293b550394ade53ffce8032bf9cc7f59255e49259c",
+  "Noto Sans Italic/0-255.pbf": "ae9c8894b4d2b6297da76a2e875685046f1f037f1a571ae006160a5540406086"
  },
  "sources": {
   "https://huggingface.co/imageomics/bioclip-2.5-vith14/raw/6e3d04e3d6522012c88181085c5ae666e14c45cd/README.md": "e051a7d675d7e651643fa98055345ed602f835883992f5a16a37a7b278ea6c76",
@@ -94,11 +95,13 @@
   "https://raw.githubusercontent.com/Imageomics/bioclip-2/v2.0.0/LICENSE": "a8d48c87f39b50f070f727fe73641d8d9f62f9e8fd9b114f786aaf50cef12265",
   "https://raw.githubusercontent.com/maplibre/demotiles/601ae60796ceceda2cbd2ed3d2ea92d17a84be4b/LICENSE": "5dd1cfc5b6f7bef1363ba3f79d7c11c04b12ea1782d8b8d0f3c4366b60640eb2",
   "https://raw.githubusercontent.com/maplibre/demotiles/601ae60796ceceda2cbd2ed3d2ea92d17a84be4b/font/Noto%20Sans%20Bold/0-255.pbf": "f60ce4cb899455c2203bd8293b550394ade53ffce8032bf9cc7f59255e49259c",
+  "https://raw.githubusercontent.com/maplibre/demotiles/601ae60796ceceda2cbd2ed3d2ea92d17a84be4b/font/Noto%20Sans%20Italic/0-255.pbf": "ae9c8894b4d2b6297da76a2e875685046f1f037f1a571ae006160a5540406086",
   "https://raw.githubusercontent.com/maplibre/demotiles/601ae60796ceceda2cbd2ed3d2ea92d17a84be4b/font/Noto%20Sans%20Regular/0-255.pbf": "ef1f38a3f1978591e846e9eaddf8a54f7047f546fc6aaed7872cc53151a5de78",
   "https://raw.githubusercontent.com/maplibre/maplibre-gl-native-distribution/7.0.0/LICENSE.md": "554cff8b6f6d2e77629e8c6eab769844ab86adc610ca2d60401ba2e0dce3c229",
   "https://raw.githubusercontent.com/maplibre/maplibre-native/ios-v7.0.0/platform/ios/LICENSE.md": "88adc1c42d7b0656580d8f42d81fc0f6ec1ab12417b68c7d3a20598d9bbcea19",
   "https://raw.githubusercontent.com/openmaptiles/fonts/d48c5fce2fc58b55c98d353558d807cac45e7262/noto-sans/LICENSE": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
   "https://raw.githubusercontent.com/openmaptiles/fonts/d48c5fce2fc58b55c98d353558d807cac45e7262/noto-sans/NotoSans-Bold.ttf": "c6e5c368da9713feab735c545d7a497bffa052adbd6a084675ddad0253b818f8",
+  "https://raw.githubusercontent.com/openmaptiles/fonts/d48c5fce2fc58b55c98d353558d807cac45e7262/noto-sans/NotoSans-Italic.ttf": "33feb0da8b68240c6b57cdf1955c8e66b6c0081aea1763f62223490204c21734",
   "https://raw.githubusercontent.com/openmaptiles/fonts/d48c5fce2fc58b55c98d353558d807cac45e7262/noto-sans/NotoSans-Regular.ttf": "371924e7480d3d01807fdc1bd30442d0a6651e6b5ea546482f5883d613cf0419"
  }
 }
