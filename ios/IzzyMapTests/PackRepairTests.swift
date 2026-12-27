@@ -7,7 +7,7 @@ import Testing
 /// Packs the system has that the app won't use: files cut short (the iPad
 /// ran out of space mid-download, 2026-11-06) or lookups iOS refuses (an
 /// iPhone after an automatic repair, 2026-11-08). Never handed to the map
-/// or Core ML, NEVER removed by the app, never re-requested; the row and
+/// or Core AI, NEVER removed by the app, never re-requested; the row and
 /// the Storage note name the fix. Over `FakePackSystem` with real,
 /// truncated files in its directory.
 @MainActor
@@ -54,22 +54,10 @@ struct PackRepairTests {
         return try Data(contentsOf: url)
     }
 
-    /// A Core ML blob file (`PackIntegrity.blobFile`'s format).
-    private static func blobFile(_ sizes: [Int]) -> Data {
-        func le<T: FixedWidthInteger>(_ v: T) -> Data { withUnsafeBytes(of: v.littleEndian) { Data($0) } }
-        var d = le(UInt32(sizes.count)) + le(UInt32(2)) + Data(count: 56)
-        for size in sizes {
-            d += le(UInt32(0xDEAD_BEEF)) + le(UInt32(4)) + le(UInt64(size)) + le(UInt64(d.count + 64)) + Data(count: 40)
-            d += Data(repeating: 7, count: size)
-            d += Data(count: (64 - d.count % 64) % 64)
-        }
-        return d
-    }
-
     /// `<dir>/plantid/` as the pack ships it (tiny); the head's full bytes.
     private static func plantID(in dir: URL) throws -> (folder: URL, head: Data) {
         let folder = dir.appending(path: PlantIDFiles.folder, directoryHint: .isDirectory)
-        let encoder = folder.appending(path: "\(PlantIDFiles.encoder)/weights", directoryHint: .isDirectory)
+        let encoder = folder.appending(path: PlantIDFiles.encoder, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: encoder, withIntermediateDirectories: true)
         let head = Data(repeating: 1, count: 8192)
         var files: [String: Any] = [:]
@@ -79,11 +67,11 @@ struct PackRepairTests {
             try data.write(to: folder.appending(path: name))
             files[name] = ["bytes": data.count, "sha256": "-"]
         }
-        try JSONSerialization.data(withJSONObject: ["version": 1, "files": files]).write(to: folder.appending(path: PlantIDFiles.pipeline))
-        try blobFile([500, 900]).write(to: encoder.appending(path: "weight.bin"))
-        let mlmodelc = encoder.deletingLastPathComponent()
-        try Data("program(1.0)\n{\n}\n".utf8).write(to: mlmodelc.appending(path: "model.mil"))
-        try Data(repeating: 0, count: 64).write(to: mlmodelc.appending(path: "coremldata.bin"))
+        let program = Data(repeating: 5, count: 1400)
+        try program.write(to: encoder.appending(path: PlantIDFiles.encoderProgram))
+        let asset = ["files": [PlantIDFiles.encoderProgram: ["bytes": program.count, "sha256": "-"]]]
+        try JSONSerialization.data(withJSONObject: ["version": 1, "files": files, "encoder": asset])
+            .write(to: folder.appending(path: PlantIDFiles.pipeline))
         return (folder, head)
     }
 
@@ -274,12 +262,12 @@ struct PackRepairTests {
         #expect(system.calls.isEmpty)
     }
 
-    /// The engine checks before Core ML sees the files: the incomplete
+    /// The engine checks before Core AI sees the files: the incomplete
     /// message, not "array weight out of bounds", and the store is told.
     @Test func damagedModelFailsTheLoadWithTheIncompleteMessage() async throws {
         let dir = try tempDir()
         let (folder, _) = try Self.plantID(in: dir)
-        Self.truncate(folder.appending(path: "\(PlantIDFiles.encoder)/weights/weight.bin"), by: 100)
+        Self.truncate(folder.appending(path: "\(PlantIDFiles.encoder)/\(PlantIDFiles.encoderProgram)"), by: 100)
         let told = Mutex<[String]>([])
         let token = NotificationCenter.default.addObserver(forName: PackVerification.damagedNotification, object: nil, queue: nil) { note in
             let id = note.object as? String ?? "?"

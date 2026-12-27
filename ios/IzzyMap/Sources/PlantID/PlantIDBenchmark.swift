@@ -1,4 +1,3 @@
-import CoreML
 import Foundation
 import Observation
 import os
@@ -6,79 +5,60 @@ import SwiftUI
 import UIKit
 
 /// "Benchmark identifier load" (Diagnostics; only ever on her tap, after a
-/// confirmation): the encoder loaded from {the pack's folder, the app's
-/// copy} × {CPU+ANE, CPU+GPU, all, CPU only}, one model at a time — load
-/// time, a first (warm-up) and a second prediction, the app's memory
-/// footprint with it loaded. Each row is saved as it completes, so a run
-/// the system ends (memory) still shows how far it got; the run before is
-/// kept too, to compare across relaunches (does a cache kick in?).
+/// confirmation): the encoder loaded as it is, then after making the system
+/// forget what it prepared (= the first load after a model or iOS update),
+/// then once more — load time, a first (warm-up) and a second prediction,
+/// the app's memory footprint with it loaded. Each row is saved as it
+/// completes, so a run the system ends (memory) still shows how far it got;
+/// the run before is kept too.
 nonisolated enum PlantIDBenchmark {
-    static var units: [MLComputeUnits] {
-        #if DEBUG
-        // `-plantIDBenchmarkUnits 0` (MLComputeUnits raw values, comma-separated):
-        // a shorter run in the simulator, where every load is CPU and ~20 s
-        if let raw = UserDefaults.standard.string(forKey: "plantIDBenchmarkUnits"), !raw.isEmpty {
-            return raw.split(separator: ",").compactMap { Int($0).flatMap(MLComputeUnits.init(rawValue:)) }
-        }
-        #endif
-        return [.cpuAndNeuralEngine, .cpuAndGPU, .all, .cpuOnly]
-    }
-
-    /// Runs every combination; `report` gets the text so far after each step.
+    /// Runs the three loads; `report` gets the text so far after each step.
     static func run(dir: URL, report: @escaping @Sendable (String, _ during: String?) async -> Void) async {
         let info = Bundle.main.infoDictionary ?? [:]
         let started = ContinuousClock.now
+        let url = dir.appending(path: PlantIDFiles.encoder, directoryHint: .isDirectory)
         var lines = [
             "Identifier load benchmark · IzzyMap \(info["CFBundleShortVersionString"] ?? "?") (\(info["CFBundleVersion"] ?? "?"))"
                 + " · \(ProcessInfo.processInfo.operatingSystemVersionString) · \(Date.now.formatted(.iso8601))",
-            "model: \(PlantIDModelIdentity.load(dir)?.line ?? "?")",
+            "model: \(PlantIDModelIdentity.load(dir)?.line ?? "?") · \(PlantIDEncoder.runtime)",
             "app running for \(processAge().map { "\($0) s" } ?? "?") · footprint before \(MemoryUse.footprintMB().map { "\($0) MB" } ?? "?")",
+            "",
+            "load              ms  1st pred  2nd pred  footprint",
         ]
-        let pack = dir.appending(path: PlantIDFiles.encoder, directoryHint: .isDirectory)
-        await report(lines.joined(separator: "\n"), "making the app copy")
-        let placed = await PlantIDModelCopy.place(dir)
-        lines.append("app copy: \(placed.location == .appCopy ? placed.note : "none — \(placed.note)")")
-        lines.append("")
-        lines.append("location  units     load ms  1st pred  2nd pred  footprint")
-        var locations: [(String, URL)] = [("pack", pack)]
-        if placed.location == .appCopy { locations.append(("app copy", placed.url)) }
-        let second = (0 ..< CoreMLPlantEncoder.blank.count).map { Float(($0 % 97)) / 97 - 0.5 }
-        for (place, url) in locations {
-            for units in units {
-                let name = CoreMLPlantEncoder.name(units)
-                let label = "\(place.padding(toLength: 9, withPad: " ", startingAt: 0)) \(name.padding(toLength: 9, withPad: " ", startingAt: 0))"
-                await report(lines.joined(separator: "\n"), "\(place) · \(name)")
-                lines.append(label + " " + (await measure(url, units, second)))
-                await report(lines.joined(separator: "\n"), nil)
-                // the model is gone (released in `measure`); let memory settle
-                try? await Task.sleep(for: .seconds(1))
-            }
+        let second = (0 ..< PlantIDEncoder.blank.count).map { Float(($0 % 97)) / 97 - 0.5 }
+        for name in ["as it is", "first", "again"] {
+            await report(lines.joined(separator: "\n"), "\(name)")
+            if name == "first" { PlantIDEncoder.forget() }
+            lines.append(name.padding(toLength: 10, withPad: " ", startingAt: 0) + (await measure(url, second)))
+            await report(lines.joined(separator: "\n"), nil)
+            // the model is gone (released in `measure`); let memory settle
+            try? await Task.sleep(for: .seconds(1))
         }
         lines.append("")
         lines.append("footprint after release: \(MemoryUse.footprintMB().map { "\($0) MB" } ?? "?") · total \(Int((started.duration(to: .now) / .seconds(1)).rounded())) s")
         await report(lines.joined(separator: "\n"), nil)
     }
 
-    /// One combination; the model is released before this returns.
-    private static func measure(_ url: URL, _ units: MLComputeUnits, _ second: [Float]) async -> String {
+    /// One load; the model is released before this returns.
+    private static func measure(_ url: URL, _ second: [Float]) async -> String {
         func ms(_ d: Duration) -> String { "\(Int((d / .milliseconds(1)).rounded()))" }
         func col(_ s: String, _ w: Int) -> String { String(repeating: " ", count: max(0, w - s.count)) + s }
         let t0 = ContinuousClock.now
-        let encoder: CoreMLPlantEncoder
-        do { encoder = try await CoreMLPlantEncoder.load(url, units: units) } catch {
-            return "load failed after \(ms(t0.duration(to: .now))) ms: \(error.localizedDescription)"
+        let encoder: any PlantEncoding
+        do { encoder = try await PlantIDEncoder.load(url, manifest: url.deletingLastPathComponent().appending(path: PlantIDFiles.pipeline)) } catch {
+            return "failed after \(ms(t0.duration(to: .now))) ms: \(error.localizedDescription)"
         }
         let load = t0.duration(to: .now)
         let t1 = ContinuousClock.now
-        do { _ = try await encoder.embedding(CoreMLPlantEncoder.blank) } catch {
-            return col(ms(load), 7) + "  prediction failed: \(error.localizedDescription)"
+        do { _ = try await encoder.embedding(PlantIDEncoder.blank) } catch {
+            return col(ms(load), 10) + "  prediction failed: \(error.localizedDescription)"
         }
         let p1 = t1.duration(to: .now)
         let t2 = ContinuousClock.now
         _ = try? await encoder.embedding(second)
         let p2 = t2.duration(to: .now)
         let footprint = MemoryUse.footprintMB().map { "\($0) MB" } ?? "?"
-        return col(ms(load), 7) + col(ms(p1), 10) + col(ms(p2), 10) + col(footprint, 11)
+        return col(ms(load), 10) + col(ms(p1), 10) + col(ms(p2), 10) + col(footprint, 11)
     }
 
     /// Seconds since this process started, for "app running for n s" (a
@@ -185,7 +165,7 @@ struct PlantIDBenchmarkSection: View {
                     .accessibilityIdentifier("diagnostics-benchmark-run")
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Loads the identification model eight times (pack and app copy × four compute-unit settings): several minutes, up to about 2 GB of memory. Keep IzzyMap open until it's done.")
+                Text("Loads the identification model three times, once as if it had just been updated. Keep IzzyMap open until it's done.")
             }
             if let refusal = runner.refusal {
                 Text(refusal).font(.footnote).foregroundStyle(DesignColor.secondaryInk)

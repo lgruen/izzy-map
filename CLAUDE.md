@@ -722,6 +722,14 @@ milestones, map-proof results); the design brief and language is
   never "couldn't be opened". Common names: `build_ship.py au-common`
   (iNat, cached per id) fills every class without a UN common name,
   Tasmanian rows included (886 on 2026-11-06), then `v2`.
+- **Plant-ID encoder asset:** `export_coreai.py` (its docstring has the uv
+  line; ~20 s) → `ship/encoder/PlantEncoder-w8.aimodel` + its sizes and
+  hashes in `ship/pipeline.json` `encoder.files` (run it again after
+  `build_ship.py data`; the app and build_packs.py check against them) →
+  `coreai_check.py` (~1.5 min) → `build_packs.py plantid --verify plantid`.
+  A pack with a new encoder FORMAT goes out right after the app build that
+  reads it: the new app with the old pack says "Model update on its way", the
+  old app with the new pack can't open it.
 - **Plant-ID provenance (Leo, 2026-11-05): no weights we can't regenerate.**
   Every script that produced data, embeddings, weights, thresholds or an
   evaluation number is committed (pipeline/plantid/, its notes/ folder and
@@ -781,17 +789,20 @@ milestones, map-proof results); the design brief and language is
 
 ## Native gotchas (map proof + milestone 1, 2026-11-03)
 
-- **Core ML can't reuse its Neural Engine cache for a model inside a
-  Background Assets pack** (device-measured 2026-11-06, iPhone 16e, iOS
-  27.2): every cold load from the pack's staging folder (another
-  container, `InternalDaemon`) took 17–32 s. Copying the .mlmodelc once
-  per model version into the app's own Application Support (APFS clone,
-  44 ms) made relaunch loads 0.3 s. Plant ID therefore loads from that
-  copy with `.cpuAndNeuralEngine` (~53 ms per photo, ~1.1 GB while
-  loaded — released when Identify closes); `.all` was no faster and its
-  first specialisation slower (35–45 s). The first load per model
-  version still specialises for ~30 s (UI says so). Diagnostics has an
-  on-demand "Benchmark identifier load" (location × compute units).
+- **Plant ID's encoder runs with Core AI on the GPU** (2026-12-27; Core ML
+  on the Neural Engine before). Core ML compiles the whole network for the
+  Neural Engine on the device (~30 s on the 16e in our 2026-11 test, minutes
+  in Leo's use) and caches it under the model folder's absolute PATH: the
+  same bytes at another path compile again (measured on the Mac; iOS moving
+  the app's container on an update would do that — inferred). Core AI's cache
+  goes by content, so the pack's file is loaded in place; the app's own model
+  copy is gone. M4: first load 1.5–3 s, later 0.34 s (README "Load time");
+  not yet measured on an iPhone. **Core AI ends the process, not throws,
+  when the disk fills up while it prepares a model or the program's bytes are
+  damaged** (macOS 27.3), so a first load checks free space (model + 250 MB)
+  and the file's SHA-256 first. No Core AI in the simulator: use
+  `-plantIDFake` there, and `pipeline/plantid/coreai_check.py` for the real
+  encoder on the Mac. iPad speed doesn't matter for plant ID (Izzy, 2026-12).
 - **Never remove a downloaded pack from code — only her tap does**
   (2026-11-08, iPhone 16e, iOS 27.2, build 16): the automatic repair
   (integrity damage → `remove(assetPackWithID:)` → request again) acted
@@ -808,7 +819,7 @@ milestones, map-proof results); the design brief and language is
   "Couldn't show the photo" until build 19 did). The app may only read the daemon's real pack folders by
   traversal (`--x`): no listing, no direct open. Now: damage (positive
   evidence only) or refused lookups = `PackStore.unusable` — hidden from
-  MapLibre/Core ML, never re-requested, Storage says "Incomplete" / "iOS
+  MapLibre/Core AI, never re-requested, Storage says "Incomplete" / "iOS
   won't open it" and names the fix (reinstall; an on-demand map: Remove +
   Get by hand). Diagnostics probes a refused folder (owner, mode, flags,
   ACL, `descriptor(for:)`).
@@ -1173,6 +1184,12 @@ tree data sheets are fetched by the device straight from their publishers
 
 ## Status log
 
+- 2026-12-27: Plant ID's encoder moved from Core ML (Neural Engine) to Core
+  AI (GPU), to cut load times Leo saw as minutes on the 16e: pack, app,
+  pipeline, checks (README "Load time"). One adversarial review (process
+  ended by a full disk or a damaged file, the old 0.6 GB copy's cleanup,
+  provenance). NOT yet measured on an iPhone: load time, memory, sending the
+  app to the background during a load.
 - 2026-12-26: Plant log (`docs/PLANT_LOG.md`), Izzy's choices from an
   options sheet: keep an identified plant, a diary by day with tags, a page
   per plant, its own mark on the map; in the pins' store and iCloud. Also

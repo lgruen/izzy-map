@@ -5,7 +5,7 @@ import IzzyKit
 /// verdict is keyed on. After the iPad ran out of space mid-download
 /// (2026-11-06) the system reported packs "downloaded" whose files were
 /// cut short — a truncated PMTiles must never reach MapLibre, nor a
-/// truncated model Core ML: `PackStore` treats a damaged pack as missing
+/// truncated model Core AI: `PackStore` treats a damaged pack as missing
 /// and marks it unusable (never removed by the app: `PackStore.unusable`).
 nonisolated enum PackVerification {
     /// The files to look at, nil when the resolution has none for the pack
@@ -16,7 +16,7 @@ nonisolated enum PackVerification {
             guard let dir = found.folders[.plantid] ?? found.plantID else { return nil }
             let encoder = dir.appending(path: PlantIDFiles.encoder, directoryHint: .isDirectory)
             return PlantIDFiles.packPaths.filter { !$0.hasSuffix("/") }.map { dir.appending(path: String($0.dropFirst(PlantIDFiles.folder.count + 1))) }
-                + [encoder.appending(path: "model.mil"), encoder.appending(path: "weights/weight.bin")]
+                + [encoder.appending(path: PlantIDFiles.encoderProgram)]
         case .refphotos:
             guard let dir = found.folders[.refphotos] else { return nil }
             return [dir.appending(path: RefPhotoFiles.index)]

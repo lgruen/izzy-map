@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Cheap, offline checks that a pack's files are COMPLETE — the system's
@@ -5,8 +6,8 @@ import Foundation
 /// Background Assets download (field report, iPad Pro, iPadOS 27.2,
 /// 2026-11-06: status [downloaded], yet topo_tas.pmtiles held 104 MB of
 /// 2.04 GB and plantid/v3-head.bin 84 of 119 MB). Every check reads only
-/// what the file says about its own extent (a PMTiles header, Core ML's
-/// weight-blob headers) or a size the pack itself records (pipeline.json,
+/// what the file says about its own extent (a PMTiles header)
+/// or a size the pack itself records (pipeline.json,
 /// refphotos/index.json) — no hashing, nothing re-read in full.
 ///
 /// A check that can't READ a file (data protection while locked, a move in
@@ -107,14 +108,16 @@ public enum PackIntegrity {
     /// The plant-ID folder: each file the app `required`s (the pack's own
     /// list) present, at the size pipeline.json's `files` records for it
     /// (`bytes` — build_ship.py writes it, build_packs.py asserts `files` =
-    /// the packed set), and the compiled encoder's weights complete. Names
+    /// the packed set), and the encoder's files at the sizes it records under
+    /// `encoder.files` (export_coreai.py). Names
     /// pipeline.json records beyond `required` are ignored: only what the
     /// app reads can make it a damaged pack. `prefix` names them in the report.
-    public static func plantID(_ dir: URL, prefix: String = "plantid/", encoder: String = "PlantEncoder-w8.mlmodelc",
+    public static func plantID(_ dir: URL, prefix: String = "plantid/", encoder: String = "PlantEncoder-w8.aimodel",
                                required: [String]) -> Report {
         var out: [FileCheck] = []
         let manifestURL = dir.appending(path: "pipeline.json")
         var recorded: [String: Int64] = [:]
+        var encoderFiles: [String: Int64] = [:]
         switch size(manifestURL) {
         case let .failure(f):
             out.append(FileCheck(path: prefix + "pipeline.json", have: nil, need: nil, verdict: f))
@@ -125,98 +128,50 @@ public enum PackIntegrity {
             case let .success(data):
                 if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                     out.append(FileCheck(path: prefix + "pipeline.json", have: have, need: have, verdict: .ok))
-                    for (name, entry) in (json["files"] as? [String: Any]) ?? [:] {
-                        if let bytes = (entry as? [String: Any])?["bytes"] as? NSNumber { recorded[name] = bytes.int64Value }
+                    func sizes(_ files: Any?) -> [String: Int64] {
+                        ((files as? [String: Any]) ?? [:]).compactMapValues { (($0 as? [String: Any])?["bytes"] as? NSNumber)?.int64Value }
                     }
+                    recorded = sizes(json["files"])
+                    encoderFiles = sizes((json["encoder"] as? [String: Any])?["files"])
                 } else {
                     // a cut-off JSON file: its end is missing
                     out.append(FileCheck(path: prefix + "pipeline.json", have: have, need: nil, verdict: .malformed("not valid JSON")))
                 }
             }
         }
-        for name in Set(required).sorted() where name != "pipeline.json" {
-            let url = dir.appending(path: name)
-            switch size(url) {
+        func check(_ name: String, need: Int64?) {
+            switch size(dir.appending(path: name)) {
             case let .success(have):
-                guard let need = recorded[name] else {
-                    out.append(FileCheck(path: prefix + name, have: have, need: nil, verdict: .ok))
-                    continue
-                }
-                let verdict: FileCheck.Verdict = have == need ? .ok : have < need ? .truncated : .malformed("larger than recorded")
+                let verdict: FileCheck.Verdict = need.map { have == $0 ? .ok : have < $0 ? .truncated : .malformed("larger than recorded") } ?? .ok
                 out.append(FileCheck(path: prefix + name, have: have, need: need, verdict: verdict))
             case let .failure(f):
-                out.append(FileCheck(path: prefix + name, have: nil, need: recorded[name], verdict: f))
+                out.append(FileCheck(path: prefix + name, have: nil, need: need, verdict: f))
             }
         }
-        out.append(contentsOf: coreMLModel(dir.appending(path: encoder, directoryHint: .isDirectory), path: prefix + encoder + "/"))
+        for name in Set(required).sorted() where name != "pipeline.json" { check(name, need: recorded[name]) }
+        for (name, bytes) in encoderFiles.sorted(by: { $0.key < $1.key }) { check("\(encoder)/\(name)", need: bytes) }
         return Report(files: out)
     }
 
-    /// A compiled Core ML (ML Program) model: `weights/weight.bin` walked
-    /// blob by blob (its 64-byte header holds the blob count; each blob has
-    /// a 64-byte metadata record — sentinel 0xDEADBEEF, size, data offset —
-    /// and the next record follows at the 64-aligned end), and `model.mil`
-    /// ending in its closing brace. No full read: ~one 64-byte read per blob.
-    public static func coreMLModel(_ model: URL, path: String) -> [FileCheck] {
-        var out: [FileCheck] = []
-        let mil = model.appending(path: "model.mil")
-        switch size(mil) {
-        case let .failure(f): out.append(FileCheck(path: path + "model.mil", have: nil, need: nil, verdict: f))
-        case let .success(have):
-            let tail = read(mil, offset: max(0, have - 64), count: Int(min(have, 64)))
-            switch tail {
-            case let .failure(f): out.append(FileCheck(path: path + "model.mil", have: have, need: nil, verdict: f))
-            case let .success(d):
-                let text = String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-                out.append(FileCheck(path: path + "model.mil", have: have, need: nil,
-                                     verdict: text.hasSuffix("}") ? .ok : .malformed("program text cut off")))
-            }
-        }
-        let weights = model.appending(path: "weights/weight.bin")
-        out.append(blobFile(weights, path: path + "weights/weight.bin"))
-        return out
-    }
-
-    /// Core ML's MIL blob-storage file (see `coreMLModel`).
-    public static func blobFile(_ url: URL, path: String) -> FileCheck {
-        let have: Int64
-        switch size(url) {
-        case let .success(s): have = s
-        case let .failure(f): return FileCheck(path: path, have: nil, need: nil, verdict: f)
-        }
-        guard have >= 64 else { return FileCheck(path: path, have: have, need: 64, atLeast: true, verdict: .truncated) }
-        guard let handle = try? FileHandle(forReadingFrom: url) else {
-            return FileCheck(path: path, have: have, need: nil, verdict: .unreadable("can't open"))
-        }
+    /// Whether the encoder's file `name` has the SHA-256 the pack's
+    /// pipeline.json records (`encoder.files`); nil: no record, or the file
+    /// can't be read. Reads the whole file.
+    public static func matchesRecordedHash(_ url: URL, name: String, manifest: URL) -> Bool? {
+        guard let data = try? Data(contentsOf: manifest),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let files = (json["encoder"] as? [String: Any])?["files"] as? [String: Any],
+              let want = (files[name] as? [String: Any])?["sha256"] as? String,
+              let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
-        func record(at offset: Int64, _ count: Int) -> Data? {
-            guard (try? handle.seek(toOffset: UInt64(offset))) != nil, let d = try? handle.read(upToCount: count), d.count == count else { return nil }
-            return d
-        }
-        guard let head = record(at: 0, 8) else { return FileCheck(path: path, have: have, need: nil, verdict: .unreadable("can't read")) }
-        let count = head.le32(0)
-        guard count > 0, count < 1_000_000 else { return FileCheck(path: path, have: have, need: nil, verdict: .malformed("bad blob count \(count)")) }
-        var at: Int64 = 64
-        var end: Int64 = 64
-        for i in 0 ..< Int(count) {
-            guard at + 64 <= have else {
-                return FileCheck(path: path, have: have, need: at + 64, atLeast: true, verdict: .truncated)
-            }
-            guard let meta = record(at: at, 24) else { return FileCheck(path: path, have: have, need: nil, verdict: .unreadable("can't read")) }
-            guard meta.le32(0) == 0xDEAD_BEEF else {
-                return FileCheck(path: path, have: have, need: nil, verdict: .malformed("blob \(i) has no sentinel"))
-            }
-            let size = Int64(clamping: meta.le64(8)), offset = Int64(clamping: meta.le64(16))
-            guard offset >= at + 64 else { return FileCheck(path: path, have: have, need: nil, verdict: .malformed("blob \(i) overlaps its record")) }
-            end = offset &+ size
-            guard end <= have else {
-                // the last blob's end is the file's: when it's missing, more is
-                let atLeast = i < Int(count) - 1
-                return FileCheck(path: path, have: have, need: end, atLeast: atLeast, verdict: .truncated)
-            }
-            at = (end + 63) / 64 * 64
-        }
-        return FileCheck(path: path, have: have, need: end, verdict: have >= end ? .ok : .truncated)
+        var hash = SHA256()
+        do {
+            while try autoreleasepool(invoking: {
+                guard let chunk = try handle.read(upToCount: 8 << 20), !chunk.isEmpty else { return false }
+                hash.update(data: chunk)
+                return true
+            }) {}
+        } catch { return nil }
+        return hash.finalize().map { String(format: "%02x", $0) }.joined() == want
     }
 
     // MARK: Reference photos
@@ -302,15 +257,5 @@ public enum PackIntegrity {
         } catch {
             return .failure(.unreadable(error.localizedDescription))
         }
-    }
-}
-
-private extension Data {
-    func le32(_ at: Int) -> UInt32 {
-        (0 ..< 4).reduce(UInt32(0)) { $0 | UInt32(self[startIndex + at + $1]) << (8 * $1) }
-    }
-
-    func le64(_ at: Int) -> UInt64 {
-        (0 ..< 8).reduce(UInt64(0)) { $0 | UInt64(self[startIndex + at + $1]) << (8 * $1) }
     }
 }

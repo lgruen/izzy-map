@@ -30,8 +30,8 @@ final class PlantIDSession {
     private(set) var labels: [PlantIDLabel] = []
     /// The model is being loaded (the first Identify waits for it).
     private(set) var preparing = false
-    /// No load of the installed model has completed on this device yet
-    /// (a new install or update: Core ML compiles it for this device first).
+    /// The system hasn't prepared the installed model for this device yet
+    /// (a new model, or iOS was updated): that comes first.
     private(set) var firstLoad = false
     private(set) var prepareFailed: String?
     /// A photo that couldn't be read.
@@ -139,7 +139,7 @@ final class PlantIDSession {
 
     var hasModel: Bool { engine != nil }
 
-    /// Identify closed: the encoder is released (reloading is ~0.3 s; the
+    /// Identify closed: the encoder is released (reloading is quick; the
     /// map gets its memory back).
     func close() {
         placeTask?.cancel()
@@ -271,7 +271,7 @@ final class PlantIDSession {
     }
 
     /// A camera shot is held as its encoded file, not as a decoded image
-    /// (tens of MB beside the ~1.1 GB encoder), as soon as that is ready.
+    /// (tens of MB beside the encoder), as soon as that is ready.
     private func encodeCapture(_ photo: PlantIDPhoto) {
         guard case let .camera(image, metadata, date, fix)? = photo.source else { return }
         let display = photo.display

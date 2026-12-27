@@ -109,6 +109,15 @@ struct PlantIDPhotoTests {
         #expect(Pack.refphotos.otherFiles == RefPhotoFiles.packPaths && Pack.refphotos.policy == .prefetch)
     }
 
+    /// Core AI ends the app when the disk fills up while it prepares a
+    /// model, so a first load is refused without the room.
+    @Test func aFirstLoadNeedsRoomForThePreparedCopy() {
+        #expect(PlantIDEncoder.shortfall(modelBytes: 635_000_000, free: 400_000_000) == 885_000_000)
+        #expect(PlantIDEncoder.shortfall(modelBytes: 635_000_000, free: 900_000_000) == nil)
+        #expect(PlantIDEncoder.shortfall(modelBytes: 635_000_000, free: nil) == nil)
+        #expect(PlantIDFailure.noSpace(885_000_000).localizedDescription.contains("free space"))
+    }
+
     /// Until the launch's lookup is done "not installed" means "not known
     /// yet": Identify must not call the model missing (2026-12-26).
     @Test func theModelIsNotCalledMissingBeforeTheLookup() {
@@ -220,13 +229,14 @@ struct PlantIDPhotoTests {
     nonisolated static let staged = repo.appending(path: "data/packs/stage-plantid/plantid")
     nonisolated static let samples = repo.appending(path: "pipeline/cache/plantid/coreml/bioclip25/data")
     nonisolated static var haveModel: Bool {
-        FileManager.default.fileExists(atPath: staged.appending(path: "\(PlantIDFiles.encoder)/coremldata.bin").path(percentEncoded: false))
+        FileManager.default.fileExists(atPath: staged.appending(path: "\(PlantIDFiles.encoder)/\(PlantIDFiles.encoderProgram)").path(percentEncoded: false))
             && FileManager.default.fileExists(atPath: samples.appending(path: "samples-f16.bin").path(percentEncoded: false))
     }
 
     /// The eval's three CC0 sample photos through the app's decode +
-    /// preprocessing (vs Python's tensors) and the w8 encoder + scorer (vs
-    /// Python's top-1: Blandfordia punicea, Bellendena montana, Leucopogon
+    /// preprocessing (vs Python's tensors) and, on a device (the simulator has
+    /// no Core AI; on the Mac: pipeline/plantid/coreai_check.py), the w8
+    /// encoder + scorer (vs Python's top-1: Blandfordia punicea, Bellendena montana, Leucopogon
     /// virgatus — `Ship` on their PyTorch fp32 embeddings, no location).
     @Test(.enabled(if: haveModel, "needs data/packs/stage-plantid (build_packs.py plantid) and the eval samples"),
           .timeLimit(.minutes(5)))
@@ -238,10 +248,12 @@ struct PlantIDPhotoTests {
         let info = try JSONDecoder().decode(Info.self, from: Data(contentsOf: Self.samples.appending(path: "test.json")))
         let tensors = try Data(contentsOf: Self.samples.appending(path: "samples-f16.bin"))
         let n = 3 * 224 * 224
+        #if !targetEnvironment(simulator)
         let engine = PlantIDEngine(source: .files(Self.staged))
         let start = ContinuousClock.now
         let (scorer, encoder) = try await engine.prepare()
         print("PlantID real model: loaded in \(start.duration(to: .now))")
+        #endif
         for (i, s) in info.samples.enumerated() {
             let photo = try PlantIDPhoto.decode(Data(contentsOf: Self.samples.appending(path: "samples/\(s.photo_id).jpg")))
             let mine = PlantIDPreprocess.tensor(photo.pixels)
@@ -253,13 +265,17 @@ struct PlantIDPhotoTests {
             // JPEG decoders differ by ±1–2 levels (≈ 0.03 here); a colour
             // conversion or a wrong resize would be far off
             #expect(mean < 0.05, "\(s.photo_id): mean |Δ tensor| \(mean)")
+            #if !targetEnvironment(simulator)
             let t0 = ContinuousClock.now
             let e = try await encoder.embedding(mine)
             let r = scorer.identify(embedding: e, location: nil)
             let top = r.candidates[0]
             print("PlantID real model: \(s.photo_id) → \(scorer.labels[top.label].name) \(top.p) (\(r.answer)); tensor mean |Δ| \(mean), max \(diffs.max()!); embed \(t0.duration(to: .now))")
             #expect(scorer.labels[top.label].name == s.species, "\(s.photo_id)")
+            #endif
         }
+        #if !targetEnvironment(simulator)
         await engine.release()
+        #endif
     }
 }

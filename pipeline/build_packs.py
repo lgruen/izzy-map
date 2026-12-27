@@ -21,12 +21,9 @@ entry sizes are checked against data/ from `aa list`.
 
 `plantid` is staged first (`"stage": "plantid"`): its files come from
 pipeline/cache/plantid/ship (build_ship.py), each SHA-256-checked against
-ship/pipeline.json, hard-linked into <out>/stage-plantid/plantid/; the 8-bit
-encoder .mlpackage is compiled to .mlmodelc there (`xcrun coremlcompiler
-compile --platform iOS --deployment-target 26.0`, ~1 s: it re-encodes the
-program, the 0.63 GB weight file is copied verbatim — checked). Shipping
-the compiled model (what Xcode puts in app bundles) means no on-device
-compile and no second 0.6 GB copy in Application Support.
+ship/pipeline.json, hard-linked into <out>/stage-plantid/plantid/, the
+encoder's Core AI asset (export_coreai.py, a folder) included: its files are
+checked against pipeline.json's `encoder.files`, which the app checks too.
 
 `refphotos` is staged too (`"stage": "refphotos"`): build_refphotos_v2.py's
 pack folder, checked against its index.json, hard-linked into
@@ -60,7 +57,7 @@ TABLE = REPO / "pipeline" / "asset_packs.json"
 POLICIES = {"essential", "prefetch", "onDemand"}
 SHIP = REPO / "pipeline" / "cache" / "plantid" / "ship"
 REFPHOTOS = REPO / "pipeline" / "cache" / "plantid" / "refphotos" / "pack-v2" / "refphotos"
-PLANTID_ENCODER = ("PlantEncoder-w8.mlpackage", "PlantEncoder-w8.mlmodelc")
+PLANTID_ENCODER = "PlantEncoder-w8.aimodel"
 ENV = {**os.environ, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin:" + os.environ.get("PATH", "")}
 
 
@@ -161,7 +158,7 @@ def present(pack: dict, root: Path) -> list[str]:
 
 def stage_plantid(out: Path, ship: Path) -> Path:
     """<out>/stage-plantid/plantid/: the ship/ tables (sha256 = pipeline.json)
-    hard-linked, the encoder compiled. Returns the stage root."""
+    and the encoder hard-linked. Returns the stage root."""
     root = out / "stage-plantid"
     dest = root / "plantid"
     dest.mkdir(parents=True, exist_ok=True)
@@ -171,48 +168,39 @@ def stage_plantid(out: Path, ship: Path) -> Path:
     # pipeline.json's `files` = exactly the packed tables: the app checks
     # each packed file's size against it (PackIntegrity.plantID), so a
     # pack must never list a file it doesn't carry, nor carry one unlisted
-    packed = {n for n in wanted if n != "pipeline.json" and "/" not in n and not n.endswith(".mlmodelc")}
+    packed = {n for n in wanted if n != "pipeline.json" and "/" not in n and n != PLANTID_ENCODER}
     recorded = set(pipe.get("files", {}))
     if recorded != packed:
         sys.exit(f"plantid: ship/pipeline.json `files` {sorted(recorded)} != the packed tables {sorted(packed)} "
                  f"(only in pipeline.json: {sorted(recorded - packed)}; only packed: {sorted(packed - recorded)})")
-    for old in dest.iterdir():   # a previous model's tables (never packed: the manifest lists files) — gone from -dataDir too
-        if old.is_file() and old.name not in wanted:
+    encoder = {f"{PLANTID_ENCODER}/{n}": v for n, v in pipe["encoder"].get("files", {}).items()}
+    asset = ship / "encoder" / PLANTID_ENCODER
+    if not encoder or {f"{PLANTID_ENCODER}/{p.relative_to(asset)}" for p in asset.rglob("*") if p.is_file()} != set(encoder):
+        sys.exit("plantid: the encoder's files aren't the ones ship/pipeline.json records (run export_coreai.py)")
+    if pipe["encoder"].get("checked", {}).get("sha256") != pipe["encoder"]["files"]["main.mlirb"]["sha256"]:
+        sys.exit("plantid: this encoder hasn't been checked (run pipeline/plantid/coreai_check.py)")
+    # a previous model's files — gone from a -dataDir run too, and the
+    # encoder folder is packed whole
+    for old in dest.iterdir():
+        if old.is_dir():
+            shutil.rmtree(old)
+        elif old.name not in wanted:
             old.unlink()
-    for f in table["files"]:
-        name = f.split("/", 1)[1]
-        if name.endswith("/"):
-            continue
-        src, dst = ship / name, dest / name
+    (dest / PLANTID_ENCODER).mkdir()
+    jobs = [(ship / n, n, pipe["files"].get(n)) for n in sorted(packed)] + [(ship / "pipeline.json", "pipeline.json", None)]
+    jobs += [(ship / "encoder" / n, n, v) for n, v in encoder.items()]
+    for src, name, want in jobs:
+        dst = dest / name
         if not src.is_file():
             sys.exit(f"plantid: {src} missing (pipeline/plantid/build_ship.py data)")
-        if name != "pipeline.json":
-            want = pipe["files"].get(name)
-            if not want or src.stat().st_size != want["bytes"] or sha256(src) != want["sha256"]:
-                sys.exit(f"plantid: {name} doesn't match ship/pipeline.json (rebuild with build_ship.py data)")
+        if want and (src.stat().st_size != want["bytes"] or sha256(src) != want["sha256"]):
+            sys.exit(f"plantid: {name} doesn't match ship/pipeline.json (rebuild it)")
         if not (dst.is_file() and os.path.samefile(src, dst)):
             dst.unlink(missing_ok=True)
             try:
                 os.link(src, dst)
             except OSError:
                 shutil.copy2(src, dst)
-    pkg, compiled = PLANTID_ENCODER
-    src = ship / "encoder" / pkg
-    mlc = dest / compiled
-    newest = max(p.stat().st_mtime for p in src.rglob("*") if p.is_file())
-    if not mlc.is_dir() or (mlc / "coremldata.bin").stat().st_mtime < newest:
-        t = time.monotonic()
-        with tempfile.TemporaryDirectory(prefix="mlc-", dir=root) as tmp:
-            subprocess.run(["xcrun", "coremlcompiler", "compile", str(src), tmp, "--platform", "iOS",
-                            "--deployment-target", "26.0"], env=ENV, check=True, capture_output=True)
-            if mlc.exists():
-                shutil.rmtree(mlc)
-            os.replace(Path(tmp) / compiled, mlc)
-        print(f"    {compiled}: compiled in {time.monotonic() - t:.1f} s")
-    # the weights must be the quantised ones, byte for byte
-    w_src = next(src.rglob("weight.bin"))
-    if sha256(w_src) != sha256(mlc / "weights" / "weight.bin"):
-        sys.exit("plantid: the compiled model's weights differ from the .mlpackage's")
     return root
 
 

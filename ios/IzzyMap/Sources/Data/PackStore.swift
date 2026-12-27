@@ -1226,7 +1226,7 @@ final class PackStore {
             }
         }
         // the integrity verdicts: a damaged pack is missing (its archives
-        // leave the location, MapLibre and Core ML never open them)
+        // leave the location, MapLibre and Core AI never open them)
         let damaged = applyIntegrity(verified, passed: passed, to: &found)
         for pack in Pack.allCases where damaged[pack] == nil { notedDamage[pack] = nil }
         var nowUnusable: [Pack: Unusable] = [:]
@@ -1370,7 +1370,7 @@ final class PackStore {
     }
 
     /// A reader found the pack's files damaged (the plant-ID load checks
-    /// before Core ML sees them): its cached pass is forgotten and the
+    /// before Core AI sees them): its cached pass is forgotten and the
     /// store looks again (the pack then shows as incomplete).
     func reportDamaged(_ pack: Pack) async {
         var passed = defaults.dictionary(forKey: Self.integrityKey) as? [String: String] ?? [:]

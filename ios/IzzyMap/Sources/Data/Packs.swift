@@ -67,21 +67,22 @@ nonisolated enum Pack: String, CaseIterable, Sendable, Identifiable {
 }
 
 /// The `plantid` pack's files (pipeline/build_packs.py stages them from
-/// pipeline/cache/plantid/ship: the 8-bit encoder compiled to .mlmodelc,
+/// pipeline/cache/plantid/ship: the 8-bit encoder as a Core AI asset,
 /// the single model's tables (IzzyKit `PlantIDModel.files`), the
 /// Tasmanian photo bank and the training-photo credits). They sit in a
 /// `plantid/` folder: every pack shares ONE namespace on the device.
 nonisolated enum PlantIDFiles {
     static let folder = "plantid"
-    /// The image encoder, compiled (`xcrun coremlcompiler`): Core ML loads
-    /// it in place — no on-device compile, no second 0.6 GB copy.
-    static let encoder = "PlantEncoder-w8.mlmodelc"
+    /// The image encoder, a Core AI asset (a folder), loaded in place.
+    static let encoder = "PlantEncoder-w8.aimodel"
+    /// Its program and weights in one file, inside that folder.
+    static let encoderProgram = "main.mlirb"
     /// The model's heads: their presence marks a staged pack (DEBUG `-dataDir`).
     static let head = "v3-head.bin"
-    /// The pack path that tells this version's pack from an older one (the
-    /// v1 Tasmanian model and the single-head v2 had no v3 files): local
-    /// without it = an update on its way, not a failure.
-    static let currentMarker = "plantid/v3-head.bin"
+    /// The pack path that tells this version's pack from an older one (up to
+    /// 2026-12 the encoder was a Core ML model): local without it = an
+    /// update on its way, not a failure.
+    static let currentMarker = "plantid/PlantEncoder-w8.aimodel/main.mlirb"
     /// The Tasmanian photo bank (the model's Tasmania-box term).
     static let bank = "bank-int8.bin"
     static let pipeline = "pipeline.json"
@@ -95,7 +96,7 @@ nonisolated enum PlantIDFiles {
     }
 
     static let packPaths = [
-        "plantid/PlantEncoder-w8.mlmodelc/",
+        "plantid/PlantEncoder-w8.aimodel/",
         "plantid/bank-int8.bin",
         "plantid/pipeline.json",
         "plantid/credits.json",

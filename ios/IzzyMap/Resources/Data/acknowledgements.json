@@ -25,7 +25,7 @@
    "id": "bioclip",
    "name": "BioCLIP 2.5 Huge",
    "version": "Hugging Face imageomics/bioclip-2.5-vith14 @ 6e3d04e",
-   "role": "The plant-ID image model (in the plant identification download), converted to Core ML with 8-bit weights; IzzyMap’s Tasmanian classifier is trained on its output.",
+   "role": "The plant-ID image model (in the plant identification download), converted to Core AI with 8-bit weights; IzzyMap’s Tasmanian classifier is trained on its output.",
    "licence": "MIT",
    "url": "https://huggingface.co/imageomics/bioclip-2.5-vith14",
    "notes": [

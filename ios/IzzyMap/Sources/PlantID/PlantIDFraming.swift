@@ -163,7 +163,7 @@ struct PlantIDFraming: View {
                 .font(.headline)
                 .foregroundStyle(.white)
             if session.preparing, session.firstLoad {
-                Text("About half a minute, once after each model update.")
+                Text("Only once after each update of the model or iOS.")
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.8))
             }

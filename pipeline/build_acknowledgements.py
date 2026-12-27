@@ -164,7 +164,7 @@ def build(fresh: bool) -> dict:
         "id": "bioclip",
         "name": "BioCLIP 2.5 Huge",
         "version": f"Hugging Face {BIOCLIP_HF} @ {BIOCLIP_REV[:7]}",
-        "role": "The plant-ID image model (in the plant identification download), converted to Core ML with 8-bit weights; IzzyMap’s Tasmanian classifier is trained on its output.",
+        "role": "The plant-ID image model (in the plant identification download), converted to Core AI with 8-bit weights; IzzyMap’s Tasmanian classifier is trained on its output.",
         "licence": "MIT",
         "url": f"https://huggingface.co/{BIOCLIP_HF}",
         "notes": [

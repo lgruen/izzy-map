@@ -32,8 +32,8 @@ enum PackDiagnostics {
             let id = await Task.detached { PlantIDModelIdentity.load(dir) }.value
             lines.append("plant ID model: \(id.map { "\($0.line)\($0.summary.map { " · \($0)" } ?? "")" } ?? "no pipeline.json model block")")
             lines.append("plant ID last load: \(PlantIDLoadLog.lastLine ?? "none recorded")")
-            let copy = await Task.detached { PlantIDModelCopy.describe() }.value
-            lines.append("plant ID app copy: \(copy ?? "none")")
+            let first = await Task.detached { PlantIDLoadLog.isFirstLoad(dir) }.value
+            lines.append("plant ID prepared by the system: \(first ? "no" : "yes") (\(PlantIDEncoder.runtime))")
         }
         if let dir = PlantIDRefPhotos.locate(packs: store) {
             let index = await Task.detached {

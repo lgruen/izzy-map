@@ -23,27 +23,6 @@ struct PackIntegrityTests {
         _ = try w.finish(name: "t", attribution: "t", metadata: [:])
     }
 
-    /// A Core ML blob file: 64-byte header (count, version 2), then per blob
-    /// a 64-byte record (0xDEADBEEF, dtype, size, offset) and its bytes, 64-aligned.
-    static func blobFile(_ sizes: [Int]) -> Data {
-        var d = Data(count: 64)
-        d.withUnsafeMutableBytes { $0.storeBytes(of: UInt32(sizes.count).littleEndian, as: UInt32.self) }
-        d.replaceSubrange(4 ..< 8, with: withUnsafeBytes(of: UInt32(2).littleEndian) { Data($0) })
-        for size in sizes {
-            var meta = Data(count: 64)
-            let offset = UInt64(d.count + 64)
-            meta.replaceSubrange(0 ..< 4, with: withUnsafeBytes(of: UInt32(0xDEAD_BEEF).littleEndian) { Data($0) })
-            meta.replaceSubrange(4 ..< 8, with: withUnsafeBytes(of: UInt32(4).littleEndian) { Data($0) })
-            meta.replaceSubrange(8 ..< 16, with: withUnsafeBytes(of: UInt64(size).littleEndian) { Data($0) })
-            meta.replaceSubrange(16 ..< 24, with: withUnsafeBytes(of: offset.littleEndian) { Data($0) })
-            d.append(meta)
-            d.append(Data(repeating: 7, count: size))
-            let pad = (64 - d.count % 64) % 64
-            d.append(Data(count: pad))
-        }
-        return d
-    }
-
     @Test func pmtilesCutShortIsTruncated() throws {
         let dir = try tempDir()
         let url = dir.appending(path: "a.pmtiles")
@@ -64,35 +43,20 @@ struct PackIntegrityTests {
         #expect(PackIntegrity.pmtiles(url, path: "a.pmtiles").verdict == .missing)
     }
 
-    @Test func blobFileWalksEveryRecord() throws {
-        let dir = try tempDir()
-        let url = dir.appending(path: "weight.bin")
-        let data = Self.blobFile([100, 5000, 64, 3])
-        try data.write(to: url)
-        let ok = PackIntegrity.blobFile(url, path: "w")
-        #expect(ok.verdict == .ok)
-        #expect(ok.need.map { $0 <= Int64(data.count) && $0 > Int64(data.count) - 64 } == true)
-        // cut inside the last blob, at a record, inside a middle blob
-        let need = Int(ok.need ?? 0)
-        for cut in [need - 1, need - 70, 700, 65] {
-            try data.prefix(cut).write(to: url)
-            let c = PackIntegrity.blobFile(url, path: "w")
-            #expect(c.verdict == .truncated, "cut at \(cut)")
-        }
-    }
-
     @Test func plantIDChecksRecordedSizesAndTheEncoder() throws {
         let dir = try tempDir()
         let head = Data(repeating: 1, count: 4096), prior = Data(repeating: 2, count: 1000)
         try head.write(to: dir.appending(path: "v3-head.bin"))
         try prior.write(to: dir.appending(path: "v3-prior.bin"))
         let manifest: [String: Any] = ["version": 1, "files": ["v3-head.bin": ["bytes": head.count, "sha256": "x"],
-                                                               "v3-prior.bin": ["bytes": prior.count, "sha256": "y"]]]
+                                                               "v3-prior.bin": ["bytes": prior.count, "sha256": "y"]],
+                                       "encoder": ["files": ["main.mlirb": ["bytes": 700], "main.hash": ["bytes": 32]]]]
         try JSONSerialization.data(withJSONObject: manifest).write(to: dir.appending(path: "pipeline.json"))
-        let enc = dir.appending(path: "PlantEncoder-w8.mlmodelc/weights", directoryHint: .isDirectory)
+        let enc = dir.appending(path: "PlantEncoder-w8.aimodel", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: enc, withIntermediateDirectories: true)
-        try Self.blobFile([300, 300]).write(to: enc.appending(path: "weight.bin"))
-        try Data("program(1.0)\n{\n  func main() {\n  }\n}\n".utf8).write(to: enc.deletingLastPathComponent().appending(path: "model.mil"))
+        let program = Data(repeating: 5, count: 700)
+        try program.write(to: enc.appending(path: "main.mlirb"))
+        try Data(repeating: 6, count: 32).write(to: enc.appending(path: "main.hash"))
         let required = ["v3-head.bin", "v3-prior.bin"]
         let ok = PackIntegrity.plantID(dir, required: required)
         #expect(!ok.isDamaged && ok.isConclusive, "\(ok.files.map(\.line))")
@@ -103,10 +67,13 @@ struct PackIntegrityTests {
         #expect(cut.summary == "plantid/v3-head.bin TRUNCATED (have 1,000, need 4,096)")
 
         try head.write(to: dir.appending(path: "v3-head.bin"))
-        try truncate(enc.appending(path: "weight.bin"), to: 500)
-        #expect(PackIntegrity.plantID(dir, required: required).damaged.map(\.path) == ["plantid/PlantEncoder-w8.mlmodelc/weights/weight.bin"])
+        try truncate(enc.appending(path: "main.mlirb"), to: 500)
+        #expect(PackIntegrity.plantID(dir, required: required).damaged.map(\.path) == ["plantid/PlantEncoder-w8.aimodel/main.mlirb"])
+        try program.write(to: enc.appending(path: "main.mlirb"))
+        try FileManager.default.removeItem(at: enc.appending(path: "main.hash"))
+        #expect(PackIntegrity.plantID(dir, required: required).summary == "plantid/PlantEncoder-w8.aimodel/main.hash MISSING")
 
-        try Self.blobFile([300, 300]).write(to: enc.appending(path: "weight.bin"))
+        try Data(repeating: 6, count: 32).write(to: enc.appending(path: "main.hash"))
         let json = try Data(contentsOf: dir.appending(path: "pipeline.json"))
         try json.prefix(json.count / 2).write(to: dir.appending(path: "pipeline.json"))
         #expect(PackIntegrity.plantID(dir, required: required).damaged.map(\.path) == ["plantid/pipeline.json"])
@@ -119,17 +86,31 @@ struct PackIntegrityTests {
         let head = Data(repeating: 1, count: 512)
         try head.write(to: dir.appending(path: "v3-head.bin"))
         let manifest: [String: Any] = ["files": ["v3-head.bin": ["bytes": head.count], "au-head.bin": ["bytes": 99999],
-                                                 "bank-fp16.bin": ["bytes": 5]]]
+                                                 "bank-fp16.bin": ["bytes": 5]],
+                                       "encoder": ["files": ["main.mlirb": ["bytes": 64]]]]
         try JSONSerialization.data(withJSONObject: manifest).write(to: dir.appending(path: "pipeline.json"))
-        let enc = dir.appending(path: "PlantEncoder-w8.mlmodelc/weights", directoryHint: .isDirectory)
+        let enc = dir.appending(path: "PlantEncoder-w8.aimodel", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: enc, withIntermediateDirectories: true)
-        try Self.blobFile([64]).write(to: enc.appending(path: "weight.bin"))
-        try Data("{\n}\n".utf8).write(to: enc.deletingLastPathComponent().appending(path: "model.mil"))
+        try Data(repeating: 5, count: 64).write(to: enc.appending(path: "main.mlirb"))
         let report = PackIntegrity.plantID(dir, required: ["v3-head.bin"])
         #expect(!report.isDamaged, "\(report.files.map { "\($0.path) \($0.line)" })")
         #expect(!report.files.contains { $0.path.contains("au-head") || $0.path.contains("bank-fp16") })
         // a required name absent: damaged
         #expect(PackIntegrity.plantID(dir, required: ["v3-head.bin", "v3-prior.bin"]).damaged.map(\.path) == ["plantid/v3-prior.bin"])
+    }
+
+    /// Same size, other bytes: only the recorded hash tells.
+    @Test func encoderHashTellsDamageOfTheRightSize() throws {
+        let dir = try tempDir()
+        let file = dir.appending(path: "main.mlirb"), manifest = dir.appending(path: "pipeline.json")
+        try Data("abc".utf8).write(to: file)
+        #expect(PackIntegrity.matchesRecordedHash(file, name: "main.mlirb", manifest: manifest) == nil)
+        let sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        try JSONSerialization.data(withJSONObject: ["encoder": ["files": ["main.mlirb": ["bytes": 3, "sha256": sha]]]]).write(to: manifest)
+        #expect(PackIntegrity.matchesRecordedHash(file, name: "main.mlirb", manifest: manifest) == true)
+        try Data(count: 3).write(to: file)
+        #expect(PackIntegrity.matchesRecordedHash(file, name: "main.mlirb", manifest: manifest) == false)
+        #expect(PackIntegrity.matchesRecordedHash(file, name: "other", manifest: manifest) == nil)
     }
 
     @Test func refPhotosSampleSizes() throws {

@@ -180,7 +180,33 @@ p4 1.1 GB. RSS counts the mapped weight file, and footprint does not. Which
 of the two iOS jetsam effectively charges on the 16e is exactly what the
 pending TestFlight test measures, so the Mac numbers don't settle it.
 
-**Shipped (decided 2026-11-04, milestone 6): the 8-bit w8 encoder.** It
+### Load time: Core AI on the GPU (since 2026-12-27)
+
+The app no longer ships the Core ML encoder described below but the same
+8-bit weights as a Core AI asset (`export_coreai.py` → `PlantEncoder-w8.aimodel`,
+635 MB; checked by `coreai_check.py`). Leo reported loads of *minutes* on the
+iPhone 16e. Reading 0.6 GB isn't the cost: the Neural Engine runs only
+programs compiled for the exact chip, so Core ML compiles the whole network
+on the device. Core ML caches that under the model folder's path.
+Measured on the M4 (macOS 27.3), load + first prediction:
+
+| | first load | later loads | per photo | model folder moved |
+|---|---|---|---|---|
+| Core ML, Neural Engine (before) | 8 s | 0.15 s | 0.08 s | compiles again (6.8 s) |
+| Core ML, GPU | 2–3 s | 0.65 s | 0.28 s | – |
+| **Core AI, GPU (ships)** | **1.5–3 s** | **0.34 s** | 0.17 s | still cached (goes by content) |
+| Core AI, Neural Engine | 26 s | 0.08 s | 0.05 s | – |
+
+On 200 A-test photos the app's Swift encoder + scorer against the Core ML w8
+embeddings: cosine mean 0.99978, min 0.9992, the same first answer on 198. So
+the heads, the bank and all evaluation numbers (made with Core ML w8) stand.
+Not measured yet: any of this on an iPhone (Diagnostics ▸ Benchmark
+identifier load). The system keeps its prepared copy (~0.6 GB, `.persistent`)
+beside the pack's file. iPad speed doesn't matter (Izzy uses only the maps
+there). If the first load is still slow on the 16e: `coreai-build compile`
+does most of it on the Mac, one asset per chip (needs Xcode's Metal Toolchain).
+
+**Shipped until 2026-12-27 (decided 2026-11-04, milestone 6): the 8-bit w8 encoder in Core ML.** It
 ties fp16 (94.69 vs 94.67 % top-1, noise) at half the size, so the
 `plantid` pack (`pipeline/build_packs.py plantid`, 0.73 GB on the device,
 0.68 GB `.aar`) holds, in a `plantid/` folder:
