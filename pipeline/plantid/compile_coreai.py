@@ -10,7 +10,7 @@ manifest.json (hashes the app and build_packs.py check, source, provenance).
 Needs Xcode's Metal Toolchain (xcodebuild -downloadComponent MetalToolchain).
 ~25 s per chip.
 
-  uv run python3 -I pipeline/plantid/compile_coreai.py          # h17p (16e), h19p (18 Pro)
+  uv run python3 -I pipeline/plantid/compile_coreai.py          # h17p (16e), h18p (17), h19p (18 Pro); or name some
   uv run python3 -I pipeline/plantid/compile_coreai.py --mac h16g   # this Mac, for coreai_check.py
 """
 import datetime, hashlib, json, os, shutil, subprocess, sys
@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHIP = os.path.normpath(os.path.join(HERE, "..", "cache", "plantid", "ship"))
 SRC = os.path.join(SHIP, "encoder", "PlantEncoder-w8.aimodel")
-CHIPS = ("h17p", "h19p")
+CHIPS = ("h17p", "h18p", "h19p")
 
 
 def sha256(path):
@@ -59,4 +59,4 @@ def build(chip, platform):
 if __name__ == "__main__":
     mac = sys.argv[1:2] == ["--mac"]
     with ThreadPoolExecutor(2) as pool:
-        list(pool.map(lambda c: build(c, "macOS" if mac else "iOS"), sys.argv[2:] if mac else CHIPS))
+        list(pool.map(lambda c: build(c, "macOS" if mac else "iOS"), sys.argv[2:] if mac else sys.argv[1:] or CHIPS))

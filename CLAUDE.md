@@ -732,9 +732,9 @@ milestones, map-proof results); the design brief and language is
   old app with the new pack can't open it.
 - **Precompiled encoders (experiment, 2026-12-27):** commit first (the
   manifests record the commit) → `uv run python3 -I
-  pipeline/plantid/compile_coreai.py` (~35 s; Metal Toolchain) →
-  `build_packs.py encoder-h17p encoder-h19p --verify
-  encoder-h17p,encoder-h19p` → upload. Redo after every new encoder.
+  pipeline/plantid/compile_coreai.py [chip …]` (~1 min; Metal Toolchain) →
+  `build_packs.py encoder-h17p … --verify encoder-h17p,…` → upload. h17p,
+  h18p, h19p = every iPhone since the 16e (README). Redo after every new encoder.
   Only the Diagnostics benchmark uses them (`PlantIDPrecompiled`, not a
   `Pack` case, so not in Storage); README "Load time" has the numbers.
   Once the 16e and the 18 Pro Max are measured: use them in Identify, or

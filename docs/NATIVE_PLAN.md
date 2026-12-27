@@ -60,7 +60,7 @@ Decisions already taken (Leo, 2026-11-03):
 | `topo` | topo z0–15 | 2.04 GB | prefetch (starts during install) |
 | `relief` | relief shading, pre-rendered AVIF (see §3) | 1.29 GB | prefetch |
 | `plantid` | Core AI encoder (w8) + head + int8 kNN bank + prior + credits | 0.73 GB | prefetch |
-| `encoder-h17p`, `encoder-h19p` | the encoder compiled for the 16e's / 18 Pro Max's Neural Engine (benchmark only) | 0.64 / 0.85 GB | on demand |
+| `encoder-h17p`, `encoder-h18p`, `encoder-h19p` | the encoder compiled for the Neural Engine of the iPhone 16 / 17 / 18 Pro families (benchmark only) | 0.64–0.85 GB each | on demand |
 | `aerial` | statewide photo mosaic | 1.93 GB | on demand (one tap) |
 | `tasmap` | paper-map scans | 3.24 GB | on demand |
 | `season-2020` … `season-2026` | one per flying season | 0.21–0.99 GB | on demand; plus "all seasons" |

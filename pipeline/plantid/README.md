@@ -204,16 +204,15 @@ the heads, the bank and all evaluation numbers (made with Core ML w8) stand.
 Not measured yet: any of this on an iPhone (Diagnostics ▸ Benchmark
 identifier load). The system keeps its prepared copy (~0.6 GB, `.persistent`)
 beside the pack's file. iPad speed doesn't matter (Izzy uses only the maps
-there). 
+there).
+
 **Compiled ahead of time (2026-12-27, an experiment):** `compile_coreai.py`
 (`coreai-build`, ~25 s per chip, needs Xcode's Metal Toolchain) builds the
-encoder for one chip's Neural Engine: h17p = iPhone 16e (639 MB), h19p =
-iPhone 18 Pro Max (852 MB). Three chips cover every iPhone since the 16e
-(Xcode's device table, 2026-12): h17p = all iPhone 16 models, h18p = 17, 17
-Pro, Air, 17e (not built), h19p = 18 Pro, 18 Pro Max, Duo. Which chip name goes
-with which group is partly inferred; Diagnostics shows the phone's own
-("chip …"). The
-packs `encoder-h17p` / `encoder-h19p` are on demand and only Diagnostics'
+encoder for one chip's Neural Engine: h17p = all iPhone 16
+models (639 MB), h18p = 17, 17 Pro, Air, 17e (639 MB), h19p = 18 Pro, 18 Pro
+Max, Duo (852 MB). That is every iPhone since the 16e (Xcode's device table,
+2026-12). Which chip name goes with which group is partly inferred;
+Diagnostics shows the phone's own ("chip …"). The packs `encoder-h17p` / `-h18p` / `-h19p` are on demand and only Diagnostics'
 benchmark gets, runs and removes them. Identify keeps the GPU model until the
 phones' numbers say otherwise. On the M4 (h16g):
 

@@ -113,8 +113,9 @@ nonisolated enum PlantIDFiles {
 /// Diagnostics' benchmark fetches and runs it, so it has no row in Storage.
 /// Mirrors asset_packs.json (build_packs.py checks).
 nonisolated enum PlantIDPrecompiled {
-    /// h17p: iPhone 16e. h19p: iPhone 18 Pro (Max).
-    static let architectures = ["h17p", "h19p"]
+    /// h17p: iPhone 16 family (16e). h18p: 17 family, Air. h19p: 18 Pro
+    /// (Max), Duo. Every iPhone since the 16e, as of 2026-12.
+    static let architectures = ["h17p", "h18p", "h19p"]
 
     static func pack(_ architecture: String) -> String { "encoder-\(architecture)" }
     static func asset(_ architecture: String) -> String { "PlantEncoder-w8.\(architecture).aimodelc" }
