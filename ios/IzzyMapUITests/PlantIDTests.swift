@@ -141,7 +141,7 @@ final class PlantIDUITests: XCTestCase {
         let wait = patience(10)
         let answer = app.descendants(matching: .any)["plant-id-answer"]
         XCTAssertTrue(answer.appears(within: wait))
-        XCTAssertTrue(answer.label.contains("species unsure"), "genus answer: \(answer.label)")
+        XCTAssertTrue(answer.label.contains("species not certain"), "genus answer: \(answer.label)")
         // the genus's likeliest three, as tiles
         XCTAssertTrue(app.descendants(matching: .any)["plant-id-genus-top"].exists)
         attachScreenshot("plant-id-results-genus")
