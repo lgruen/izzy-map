@@ -96,7 +96,7 @@ struct ProjectEditor: View {
                 } header: {
                     Text("Colour").panelHeader()
                 } footer: {
-                    Text("Its pins take this colour, unless a pin has its own.")
+                    Text("Pins in this project use this colour unless you choose another for a pin.")
                         .foregroundStyle(DesignColor.secondaryInk)
                 }
                 .panelRows()
@@ -201,8 +201,8 @@ struct ProjectEditor: View {
 
     static func footer(_ project: PinProject, pins: Int) -> String {
         let archive = project.archivedAt == nil
-            ? "An archived project’s pins leave the map; they stay in Pins."
-            : "Archived: its pins are off the map."
+            ? "Archiving hides the project’s pins from the map. You can still find them in Pins."
+            : "This project is archived. Its pins are hidden from the map."
         let what = pins == 0 ? "the project" : "the project and its \(PinText.count(pins))"
         return "\(archive) Deleting moves \(what) to Recently deleted for 30 days."
     }

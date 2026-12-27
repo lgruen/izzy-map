@@ -143,11 +143,11 @@ struct NoDataNotice: View {
         let online = Connectivity.shared.online
         Label {
             VStack(alignment: .leading, spacing: 2) {
-                Text("No offline maps on this \(DeviceNoun.current) yet")
+                Text("The offline maps aren’t on this \(DeviceNoun.current) yet")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(DesignColor.ink)
-                Text(online ? "They’re on their way. Meanwhile the topographic map streams from theLIST."
-                     : "They arrive once there’s reception.")
+                Text(online ? "They’re downloading. Until then, you’ll see the online topographic map."
+                     : "They’ll download when you’re online.")
                     .font(.footnote)
                     .foregroundStyle(DesignColor.secondaryInk)
             }

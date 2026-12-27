@@ -96,11 +96,11 @@ struct DocumentButton: View {
 
     private var caption: String {
         let size = doc.sizeText.map { " · \($0)" } ?? ""
-        if fetching { return "\(publisher)\(size) · fetching…" }
+        if fetching { return "\(publisher)\(size) · downloading…" }
         if local != nil { return "\(publisher)\(size) · on this \(DeviceNoun.current)" }
-        if gone { return "\(publisher) · not published any more — tap to check again" }
-        if waitsForReception { return "\(publisher)\(size) · not on this \(DeviceNoun.current) yet — needs reception" }
-        return "\(publisher)\(size) · fetched and kept the first time"
+        if gone { return "\(publisher) · no longer available. Tap to check again." }
+        if waitsForReception { return "\(publisher)\(size) · needs an internet connection" }
+        return "\(publisher)\(size) · downloads when you open it"
     }
 
     private func refresh() async {

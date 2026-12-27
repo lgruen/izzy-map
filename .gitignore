@@ -10,11 +10,13 @@
 *.mbtiles
 *.gpkg
 *.fgb
-# Background Assets packs and Core ML models (data/packs/, pipeline/cache/
+# Background Assets packs and Core ML / Core AI models (data/packs/, pipeline/cache/
 # plantid/ship/ — never committed; the model is shipped via the plantid pack)
 *.aar
 *.mlpackage/
 *.mlmodelc/
+*.aimodel/
+*.aimodelc/
 
 # From Forest to Fjaeldmark content — NOT redistributable (see docs/LICENSING.md)
 # (only the derived f2f_index.json of page numbers may be committed)

@@ -21,16 +21,15 @@ entry sizes are checked against data/ from `aa list`.
 
 `plantid` is staged first (`"stage": "plantid"`): its files come from
 pipeline/cache/plantid/ship (build_ship.py), each SHA-256-checked against
-ship/pipeline.json, hard-linked into <out>/stage-plantid/plantid/; the 8-bit
-encoder .mlpackage is compiled to .mlmodelc there (`xcrun coremlcompiler
-compile --platform iOS --deployment-target 26.0`, ~1 s: it re-encodes the
-program, the 0.63 GB weight file is copied verbatim — checked). Shipping
-the compiled model (what Xcode puts in app bundles) means no on-device
-compile and no second 0.6 GB copy in Application Support.
+ship/pipeline.json, hard-linked into <out>/stage-plantid/plantid/.
 
 `refphotos` is staged too (`"stage": "refphotos"`): build_refphotos_v2.py's
 pack folder, checked against its index.json, hard-linked into
 <out>/stage-refphotos/refphotos/ (where a DEBUG `-dataDir` run finds it).
+
+`encoder-<chip>` (`"stage": "encoder"`): the encoder compiled for one chip
+(compile_coreai.py), checked against its own manifest.json and against the
+portable encoder in ship/pipeline.json, hard-linked into <out>/stage-encoder/.
 
 A `files` entry ending in "/" is a directory (packed recursively); a file
 listed inside it is packed with it (listed so the app can check for it).
@@ -60,7 +59,6 @@ TABLE = REPO / "pipeline" / "asset_packs.json"
 POLICIES = {"essential", "prefetch", "onDemand"}
 SHIP = REPO / "pipeline" / "cache" / "plantid" / "ship"
 REFPHOTOS = REPO / "pipeline" / "cache" / "plantid" / "refphotos" / "pack-v2" / "refphotos"
-PLANTID_ENCODER = ("PlantEncoder-w8.mlpackage", "PlantEncoder-w8.mlmodelc")
 ENV = {**os.environ, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin:" + os.environ.get("PATH", "")}
 
 
@@ -90,6 +88,9 @@ def check_app_mirror(table: list[dict]) -> None:
         other = block and re.search(r"static let packPaths = \[(.*?)\]", block.group(1), re.S)
         if other:
             app[pack_id] = sorted(app.get(pack_id, []) + re.findall(r'"([^"]+)"', other.group(1)))
+    for pid in raw.values():  # `EncoderFiles.packPaths`
+        if pid.startswith("encoder-"):
+            app[pid] = [f"{pid}/", f"{pid}/manifest.json"]
     want = {p["id"]: sorted(p["files"]) for p in table}
     if app != want:
         diff = {k: (want.get(k), app.get(k)) for k in set(app) | set(want) if want.get(k) != app.get(k)}
@@ -161,7 +162,7 @@ def present(pack: dict, root: Path) -> list[str]:
 
 def stage_plantid(out: Path, ship: Path) -> Path:
     """<out>/stage-plantid/plantid/: the ship/ tables (sha256 = pipeline.json)
-    hard-linked, the encoder compiled. Returns the stage root."""
+    hard-linked. Returns the stage root."""
     root = out / "stage-plantid"
     dest = root / "plantid"
     dest.mkdir(parents=True, exist_ok=True)
@@ -171,48 +172,55 @@ def stage_plantid(out: Path, ship: Path) -> Path:
     # pipeline.json's `files` = exactly the packed tables: the app checks
     # each packed file's size against it (PackIntegrity.plantID), so a
     # pack must never list a file it doesn't carry, nor carry one unlisted
-    packed = {n for n in wanted if n != "pipeline.json" and "/" not in n and not n.endswith(".mlmodelc")}
+    packed = {n for n in wanted if n != "pipeline.json" and "/" not in n}
     recorded = set(pipe.get("files", {}))
     if recorded != packed:
         sys.exit(f"plantid: ship/pipeline.json `files` {sorted(recorded)} != the packed tables {sorted(packed)} "
                  f"(only in pipeline.json: {sorted(recorded - packed)}; only packed: {sorted(packed - recorded)})")
-    for old in dest.iterdir():   # a previous model's tables (never packed: the manifest lists files) — gone from -dataDir too
-        if old.is_file() and old.name not in wanted:
+    # a previous model's files — gone from a -dataDir run too
+    for old in dest.iterdir():
+        if old.is_dir():
+            shutil.rmtree(old)
+        elif old.name not in wanted:
             old.unlink()
-    for f in table["files"]:
-        name = f.split("/", 1)[1]
-        if name.endswith("/"):
-            continue
-        src, dst = ship / name, dest / name
+    jobs = [(ship / n, n, pipe["files"].get(n)) for n in sorted(packed)] + [(ship / "pipeline.json", "pipeline.json", None)]
+    for src, name, want in jobs:
+        dst = dest / name
         if not src.is_file():
             sys.exit(f"plantid: {src} missing (pipeline/plantid/build_ship.py data)")
-        if name != "pipeline.json":
-            want = pipe["files"].get(name)
-            if not want or src.stat().st_size != want["bytes"] or sha256(src) != want["sha256"]:
-                sys.exit(f"plantid: {name} doesn't match ship/pipeline.json (rebuild with build_ship.py data)")
+        if want and (src.stat().st_size != want["bytes"] or sha256(src) != want["sha256"]):
+            sys.exit(f"plantid: {name} doesn't match ship/pipeline.json (rebuild it)")
         if not (dst.is_file() and os.path.samefile(src, dst)):
             dst.unlink(missing_ok=True)
             try:
                 os.link(src, dst)
             except OSError:
                 shutil.copy2(src, dst)
-    pkg, compiled = PLANTID_ENCODER
-    src = ship / "encoder" / pkg
-    mlc = dest / compiled
-    newest = max(p.stat().st_mtime for p in src.rglob("*") if p.is_file())
-    if not mlc.is_dir() or (mlc / "coremldata.bin").stat().st_mtime < newest:
-        t = time.monotonic()
-        with tempfile.TemporaryDirectory(prefix="mlc-", dir=root) as tmp:
-            subprocess.run(["xcrun", "coremlcompiler", "compile", str(src), tmp, "--platform", "iOS",
-                            "--deployment-target", "26.0"], env=ENV, check=True, capture_output=True)
-            if mlc.exists():
-                shutil.rmtree(mlc)
-            os.replace(Path(tmp) / compiled, mlc)
-        print(f"    {compiled}: compiled in {time.monotonic() - t:.1f} s")
-    # the weights must be the quantised ones, byte for byte
-    w_src = next(src.rglob("weight.bin"))
-    if sha256(w_src) != sha256(mlc / "weights" / "weight.bin"):
-        sys.exit("plantid: the compiled model's weights differ from the .mlpackage's")
+    return root
+
+
+def stage_encoder(out: Path, ship: Path, pid: str) -> Path:
+    """<out>/stage-encoder/<pid>/: compile_coreai.py's output for one chip,
+    every file at the hash its manifest.json gives, compiled from the very
+    encoder ship/pipeline.json records. Returns the stage root."""
+    src, root = ship / "precompiled" / pid, out / "stage-encoder"
+    m = json.loads((src / "manifest.json").read_text())["encoder"]
+    if not m["git"]["plantid_clean"]:
+        sys.exit(f"{pid}: compiled with uncommitted scripts (commit, then run compile_coreai.py again)")
+    portable = json.loads((ship / "pipeline.json").read_text())["encoder"]
+    if m["source_sha256"] != portable["files"]["main.mlirb"]["sha256"]:
+        sys.exit(f"{pid}: compiled from another encoder than ship/pipeline.json records (run compile_coreai.py)")
+    if portable.get("checked", {}).get("sha256") != m["source_sha256"]:
+        sys.exit(f"{pid}: its source encoder hasn't been checked (run pipeline/plantid/coreai_check.py)")
+    want = {f"{m['asset']}/{n}": v for n, v in m["files"].items()}
+    have = {str(p.relative_to(src)) for p in src.rglob("*") if p.is_file()} - {"manifest.json"}
+    if have != set(want):
+        sys.exit(f"{pid}: files differ from manifest.json: {sorted(have ^ set(want))}")
+    for n, v in want.items():
+        if (src / n).stat().st_size != v["bytes"] or sha256(src / n) != v["sha256"]:
+            sys.exit(f"{pid}: {n} doesn't match manifest.json (run compile_coreai.py)")
+    shutil.rmtree(root / pid, ignore_errors=True)
+    shutil.copytree(src, root / pid, copy_function=os.link)
     return root
 
 
@@ -326,6 +334,11 @@ def main() -> None:
                 print(f"- {pid}: no {args.plantid_ship}/pipeline.json (build_ship.py data) — skipped")
                 continue
             root = stage_plantid(out, args.plantid_ship.resolve())
+        elif pack.get("stage") == "encoder":
+            if not (args.plantid_ship / "precompiled" / pid / "manifest.json").is_file():
+                print(f"- {pid}: not compiled (pipeline/plantid/compile_coreai.py) — skipped")
+                continue
+            root = stage_encoder(out, args.plantid_ship.resolve(), pid)
         elif pack.get("stage") == "refphotos":
             if not (args.refphotos / "index.json").is_file():
                 print(f"- {pid}: no {args.refphotos}/index.json (build_refphotos_v2.py build) — skipped")

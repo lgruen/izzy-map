@@ -9,6 +9,23 @@ nonisolated enum Pack: String, CaseIterable, Sendable, Identifiable {
     case season2020 = "season-2020", season2021 = "season-2021", season2022 = "season-2022"
     case season2023 = "season-2023", season2024 = "season-2024", season2025 = "season-2025"
     case season2026 = "season-2026"
+    /// Plant ID's encoder per chip (`EncoderFiles`). h17p: iPhone 16 family
+    /// (16e). h18p: 17 family, Air, 17e. h19p: 18 Pro (Max), Duo — every
+    /// iPhone since the 16e, as of 2026-12.
+    case encoderH17p = "encoder-h17p", encoderH18p = "encoder-h18p", encoderH19p = "encoder-h19p"
+
+    static let encoders: [Pack] = [.encoderH17p, .encoderH18p, .encoderH19p]
+    /// This device's; nil: its chip has none, so it can't identify plants.
+    static let encoder: Pack? = encoder(chip: PlantIDEncoder.chip)
+    static func encoder(chip: String?) -> Pack? { chip.flatMap { c in encoders.first { $0.rawValue == "encoder-\(c)" } } }
+    /// What identifying needs on the device.
+    static let identifier: [Pack] = [.plantid] + [encoder].compactMap { $0 }
+
+    /// The packs of this device: other chips' encoders are none of its business.
+    static let allCases: [Pack] = [.vector, .topo, .relief] + identifier + [.refphotos, .aerial, .tasmap]
+        + [.season2020, .season2021, .season2022, .season2023, .season2024, .season2025, .season2026]
+
+    var isEncoder: Bool { Self.encoders.contains(self) }
 
     /// How the system downloads it (the manifest's `downloadPolicy`).
     nonisolated enum Policy: Sendable {
@@ -26,6 +43,9 @@ nonisolated enum Pack: String, CaseIterable, Sendable, Identifiable {
         switch self {
         case .vector: .essential
         case .topo, .relief, .plantid, .refphotos: .prefetch
+        // on demand for the system (it would fetch every chip's); the app
+        // asks for its own like for any core pack
+        case .encoderH17p, .encoderH18p, .encoderH19p: .prefetch
         default: .onDemand
         }
     }
@@ -37,6 +57,7 @@ nonisolated enum Pack: String, CaseIterable, Sendable, Identifiable {
         case .topo: [.topo]
         case .relief: [.relief]
         case .plantid: []
+        case .encoderH17p, .encoderH18p, .encoderH19p: []
         case .refphotos: []
         case .aerial: [.aerial]
         case .tasmap: [.tasmap]
@@ -51,11 +72,12 @@ nonisolated enum Pack: String, CaseIterable, Sendable, Identifiable {
     }
 
     /// Its files that aren't map archives, as paths in the pack (plant ID's
-    /// model and tables; a trailing "/" is a directory). Mirrors the pack's
+    /// tables and model; a trailing "/" is a directory). Mirrors the pack's
     /// `files` in asset_packs.json (build_packs.py checks).
     var otherFiles: [String] {
         switch self {
         case .plantid: PlantIDFiles.packPaths
+        case .encoderH17p, .encoderH18p, .encoderH19p: EncoderFiles.packPaths(self)
         case .refphotos: RefPhotoFiles.packPaths
         default: []
         }
@@ -67,20 +89,17 @@ nonisolated enum Pack: String, CaseIterable, Sendable, Identifiable {
 }
 
 /// The `plantid` pack's files (pipeline/build_packs.py stages them from
-/// pipeline/cache/plantid/ship: the 8-bit encoder compiled to .mlmodelc,
-/// the single model's tables (IzzyKit `PlantIDModel.files`), the
-/// Tasmanian photo bank and the training-photo credits). They sit in a
+/// pipeline/cache/plantid/ship: the single model's tables (IzzyKit
+/// `PlantIDModel.files`), the Tasmanian photo bank and the training-photo
+/// credits; the encoder is `EncoderFiles`' pack). They sit in a
 /// `plantid/` folder: every pack shares ONE namespace on the device.
 nonisolated enum PlantIDFiles {
     static let folder = "plantid"
-    /// The image encoder, compiled (`xcrun coremlcompiler`): Core ML loads
-    /// it in place — no on-device compile, no second 0.6 GB copy.
-    static let encoder = "PlantEncoder-w8.mlmodelc"
     /// The model's heads: their presence marks a staged pack (DEBUG `-dataDir`).
     static let head = "v3-head.bin"
-    /// The pack path that tells this version's pack from an older one (the
-    /// v1 Tasmanian model and the single-head v2 had no v3 files): local
-    /// without it = an update on its way, not a failure.
+    /// The pack path that tells this version's pack from an older one: local
+    /// without it = an update on its way, not a failure. (The versions up to
+    /// 2026-12 also hold a Core ML encoder, which nothing reads any more.)
     static let currentMarker = "plantid/v3-head.bin"
     /// The Tasmanian photo bank (the model's Tasmania-box term).
     static let bank = "bank-int8.bin"
@@ -95,7 +114,6 @@ nonisolated enum PlantIDFiles {
     }
 
     static let packPaths = [
-        "plantid/PlantEncoder-w8.mlmodelc/",
         "plantid/bank-int8.bin",
         "plantid/pipeline.json",
         "plantid/credits.json",
@@ -104,6 +122,30 @@ nonisolated enum PlantIDFiles {
         "plantid/v3-prior.bin",
         "plantid/v2-labels.json",
     ]
+}
+
+/// The image encoder (BioCLIP 2.5, 8-bit), compiled ahead of time for one
+/// chip's Neural Engine, in a pack per chip (`encoder-<chip>`;
+/// pipeline/plantid/compile_coreai.py): each device gets its own. There is no
+/// general version (Leo, 2026-12-27: compiling on the phone is horrible UX):
+/// a chip without a pack can't identify, and Identify says so. A new chip =
+/// a `Pack` case here, a line in asset_packs.json, a name in
+/// compile_coreai.py. Mirrors asset_packs.json (build_packs.py checks).
+nonisolated enum EncoderFiles {
+    static let manifest = "manifest.json"
+
+    /// The Core AI model in an `encoder-<chip>` folder, loaded in place.
+    static func asset(in folder: URL) -> URL {
+        folder.appending(path: "PlantEncoder-w8.\(folder.lastPathComponent.dropFirst("encoder-".count)).aimodelc", directoryHint: .isDirectory)
+    }
+
+    /// The folder and its manifest (the installed check finds it by that).
+    static func packPaths(_ pack: Pack) -> [String] { ["\(pack.rawValue)/", "\(pack.rawValue)/\(manifest)"] }
+
+    /// Where build_packs.py stages this device's under a developer's `data/`.
+    static func staged(in data: URL) -> URL {
+        data.appending(path: "packs/stage-encoder/\(Pack.encoder?.rawValue ?? "encoder-none")", directoryHint: .isDirectory)
+    }
 }
 
 /// The `refphotos` pack (prefetch): one reference photo per plant-ID class

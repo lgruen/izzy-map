@@ -39,7 +39,7 @@ struct AttributionSheet: View {
                 let credits = Attribution.credits(forSources: map.visibleSources)
                 Section {
                     if credits.isEmpty {
-                        Text("Nothing from a data provider is on the map right now.")
+                        Text("No map data is showing right now.")
                             .foregroundStyle(DesignColor.secondaryInk)
                     }
                     ForEach(credits) { credit in

@@ -7,7 +7,7 @@ import Testing
 /// Packs the system has that the app won't use: files cut short (the iPad
 /// ran out of space mid-download, 2026-11-06) or lookups iOS refuses (an
 /// iPhone after an automatic repair, 2026-11-08). Never handed to the map
-/// or Core ML, NEVER removed by the app, never re-requested; the row and
+/// or Core AI, NEVER removed by the app, never re-requested; the row and
 /// the Storage note name the fix. Over `FakePackSystem` with real,
 /// truncated files in its directory.
 @MainActor
@@ -54,23 +54,12 @@ struct PackRepairTests {
         return try Data(contentsOf: url)
     }
 
-    /// A Core ML blob file (`PackIntegrity.blobFile`'s format).
-    private static func blobFile(_ sizes: [Int]) -> Data {
-        func le<T: FixedWidthInteger>(_ v: T) -> Data { withUnsafeBytes(of: v.littleEndian) { Data($0) } }
-        var d = le(UInt32(sizes.count)) + le(UInt32(2)) + Data(count: 56)
-        for size in sizes {
-            d += le(UInt32(0xDEAD_BEEF)) + le(UInt32(4)) + le(UInt64(size)) + le(UInt64(d.count + 64)) + Data(count: 40)
-            d += Data(repeating: 7, count: size)
-            d += Data(count: (64 - d.count % 64) % 64)
-        }
-        return d
-    }
-
     /// `<dir>/plantid/` as the pack ships it (tiny); the head's full bytes.
     private static func plantID(in dir: URL) throws -> (folder: URL, head: Data) {
         let folder = dir.appending(path: PlantIDFiles.folder, directoryHint: .isDirectory)
-        let encoder = folder.appending(path: "\(PlantIDFiles.encoder)/weights", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: encoder, withIntermediateDirectories: true)
+        let encoder = dir.appending(path: "encoder-h17p", directoryHint: .isDirectory), asset = EncoderFiles.asset(in: encoder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: asset, withIntermediateDirectories: true)
         let head = Data(repeating: 1, count: 8192)
         var files: [String: Any] = [:]
         for (name, data) in [("v3-head.bin", head), ("v3-prior.bin", Data(repeating: 2, count: 900)),
@@ -79,12 +68,31 @@ struct PackRepairTests {
             try data.write(to: folder.appending(path: name))
             files[name] = ["bytes": data.count, "sha256": "-"]
         }
-        try JSONSerialization.data(withJSONObject: ["version": 1, "files": files]).write(to: folder.appending(path: PlantIDFiles.pipeline))
-        try blobFile([500, 900]).write(to: encoder.appending(path: "weight.bin"))
-        let mlmodelc = encoder.deletingLastPathComponent()
-        try Data("program(1.0)\n{\n}\n".utf8).write(to: mlmodelc.appending(path: "model.mil"))
-        try Data(repeating: 0, count: 64).write(to: mlmodelc.appending(path: "coremldata.bin"))
+        let program = Data(repeating: 5, count: 1400)
+        try program.write(to: asset.appending(path: "main-h17p.mlirb"))
+        try JSONSerialization.data(withJSONObject: ["encoder": ["files": ["main-h17p.mlirb": ["bytes": program.count, "sha256": "-"]]]])
+            .write(to: encoder.appending(path: EncoderFiles.manifest))
+        try JSONSerialization.data(withJSONObject: ["version": 1, "files": files])
+            .write(to: folder.appending(path: PlantIDFiles.pipeline))
         return (folder, head)
+    }
+
+    /// Both packs here: the identifier has its two folders; the encoder cut
+    /// short: none (the tables stay).
+    @Test func bothPacksMakeTheIdentifierAndADamagedEncoderDoesNot() async throws {
+        for damaged in [false, true] {
+            let dir = try tempDir()
+            let folder = try Self.plantID(in: dir).folder
+            let encoder = dir.appending(path: "encoder-h17p", directoryHint: .isDirectory)
+            if damaged { Self.truncate(EncoderFiles.asset(in: encoder).appending(path: "main-h17p.mlirb"), by: 100) }
+            let system = FakePackSystem(installed: [.plantid, .encoderH17p], seconds: 0.05, directory: dir)
+            let store = await PackStore.testing(system: system, defaults: defaults(), tuning: Self.tuning)
+            defer { store.shutdown() }
+            #expect(store.plantIDDirectory?.standardizedFileURL.path == folder.standardizedFileURL.path)
+            #expect((store.encoderDirectory?.standardizedFileURL.path == encoder.standardizedFileURL.path) == !damaged)
+            #expect((PlantIDSession.source(packs: store) == nil) == damaged)
+            #expect((store.unusable[.encoderH17p] != nil) == damaged)
+        }
     }
 
     // MARK: PMTiles
@@ -104,7 +112,7 @@ struct PackRepairTests {
         #expect(store.state(.topo) == .failed(PackStore.damaged))
         let storage = StorageModel(packs: store, trees: nil)
         guard case .unusable(.incomplete) = storage.status(.topo) else { Issue.record("row: \(storage.status(.topo))"); return }
-        #expect(storage.status(.topo).text(bytes: 1000, device: "iPad").hasPrefix("Incomplete on this iPad"))
+        #expect(storage.status(.topo).text(bytes: 1000, device: "iPad").hasPrefix("Didn’t download correctly"))
         #expect(!storage.status(.topo).offersGet)
         #expect(storage.unusableNote?.contains("install it again from TestFlight") == true)
         // looking again, and even a fetch, ask nothing of the system
@@ -194,8 +202,8 @@ struct PackRepairTests {
         #expect(!store.outdated.contains(.plantid))
         let storage = StorageModel(packs: store, trees: nil)
         #expect(storage.status(.vector) == .unusable(.blocked))
-        #expect(storage.status(.vector).text(bytes: 1000, device: "iPhone").hasPrefix("On this iPhone, but iOS won't open it"))
-        #expect(storage.unusableNote?.hasPrefix("iOS won't let IzzyMap open") == true)
+        #expect(storage.status(.vector).text(bytes: 1000, device: "iPhone").hasPrefix("Can’t be opened"))
+        #expect(storage.unusableNote?.hasPrefix("Some downloads can’t be opened") == true)
         store.fetch(.vector)
         try? await Task.sleep(for: .milliseconds(300))
         #expect(system.calls.isEmpty)
@@ -249,7 +257,7 @@ struct PackRepairTests {
         defer { store.shutdown() }
         let storage = StorageModel(packs: store, trees: nil)
         guard case .unusable(.incomplete) = storage.status(.tasmap) else { Issue.record("row: \(storage.status(.tasmap))"); return }
-        #expect(storage.unusableNote == "An extra map on this \(DeviceNoun.current) is incomplete: remove it and get it again.")
+        #expect(storage.unusableNote == "One of your extra maps didn’t download correctly. Remove it, then download it again.")
         try? await Task.sleep(for: .milliseconds(300))
         #expect(system.calls.isEmpty)
         await store.remove(.tasmap)
@@ -274,23 +282,24 @@ struct PackRepairTests {
         #expect(system.calls.isEmpty)
     }
 
-    /// The engine checks before Core ML sees the files: the incomplete
+    /// The engine checks before Core AI sees the files: the incomplete
     /// message, not "array weight out of bounds", and the store is told.
     @Test func damagedModelFailsTheLoadWithTheIncompleteMessage() async throws {
         let dir = try tempDir()
         let (folder, _) = try Self.plantID(in: dir)
-        Self.truncate(folder.appending(path: "\(PlantIDFiles.encoder)/weights/weight.bin"), by: 100)
+        let encoder = dir.appending(path: "encoder-h17p", directoryHint: .isDirectory)
+        Self.truncate(EncoderFiles.asset(in: encoder).appending(path: "main-h17p.mlirb"), by: 100)
         let told = Mutex<[String]>([])
         let token = NotificationCenter.default.addObserver(forName: PackVerification.damagedNotification, object: nil, queue: nil) { note in
             let id = note.object as? String ?? "?"
             told.withLock { $0.append(id) }
         }
         defer { NotificationCenter.default.removeObserver(token) }
-        let engine = PlantIDEngine(source: .files(folder))
+        let engine = PlantIDEngine(source: .files(folder, encoder: encoder))
         var message: String?
         do { _ = try await engine.prepare() } catch { message = error.localizedDescription }
         #expect(message == PlantIDFailure.incomplete)
-        #expect(told.withLock { $0 } == ["plantid"])
+        #expect(told.withLock { $0 } == ["encoder-h17p"])
     }
 
     // MARK: Reference photos

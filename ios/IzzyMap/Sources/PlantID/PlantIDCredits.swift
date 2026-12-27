@@ -77,6 +77,8 @@ nonisolated struct PlantIDRefCredits: Decodable, Sendable {
 struct PlantIDCreditsView: View {
     let source: PlantIDSource?
     let presence: PlantIDModelPresence
+    /// The `plantid` pack's folder, there also without the encoder.
+    let tables: URL?
     @State private var credits: PlantIDCredits?
     @State private var failed = false
     @State private var query = ""
@@ -100,7 +102,7 @@ struct PlantIDCreditsView: View {
                         .foregroundStyle(DesignColor.ink)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("plant-id-credits-headline")
-                    Text("The image model is BioCLIP 2.5 (Imageomics Institute), run on this device. IzzyMap’s classifier for Australia’s plants was trained on photos from the iNaturalist Open Dataset, the Atlas of Living Australia (including the Australian Plant Image Index, Australian National Botanic Gardens) and Wikimedia Commons; each photo © its creator under the licence shown. Non-commercial licences bind IzzyMap to non-commercial use, which it is.")
+                    Text("Plant identification uses the image model BioCLIP 2.5 by the Imageomics Institute. To recognise Australia’s plants, IzzyMap was trained on photos from the iNaturalist Open Dataset, the Atlas of Living Australia (including the Australian Plant Image Index, Australian National Botanic Gardens) and Wikimedia Commons. Each photo is © its creator under the licence shown. Some licences don’t allow commercial use. IzzyMap is non-commercial.")
                         .font(.subheadline)
                         .foregroundStyle(DesignColor.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
@@ -118,7 +120,7 @@ struct PlantIDCreditsView: View {
                             .foregroundStyle(DesignColor.secondaryInk)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Text("Location ranking uses iNaturalist and Atlas of Living Australia records across Australia. Photo pages: inaturalist.org/photos/<id>; the per-photo list ships with the model (credits-photos.tsv.gz).")
+                    Text("IzzyMap also uses plant records from iNaturalist and the Atlas of Living Australia to suggest plants that grow near where the photo was taken. To see a photo on iNaturalist, go to inaturalist.org/photos/ followed by its number.")
                         .font(.footnote)
                         .foregroundStyle(DesignColor.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
@@ -203,7 +205,7 @@ struct PlantIDCreditsView: View {
                     Text("Observers").foregroundStyle(DesignColor.secondaryInk)
                 }
             } else if failed {
-                Text("The full list of observers comes with the identification model.")
+                Text("You’ll see the full list of photographers here when plant identification has downloaded.")
                     .font(.footnote)
                     .foregroundStyle(DesignColor.secondaryInk)
             } else {
@@ -218,9 +220,9 @@ struct PlantIDCreditsView: View {
             refCredits = await Task.detached(priority: .utility) { PlantIDRefCredits.load(dir) }.value
         }
         // again when the model turns up (opened before the packs were looked up)
-        .task(id: presence) {
-            guard credits == nil, presence != .checking else { return }
-            guard case let .files(dir) = source else { failed = true; return }
+        .task(id: tables) {
+            guard credits == nil else { return }
+            guard let dir = tables else { failed = presence != .checking; return }
             failed = false
             identity = await Task.detached(priority: .utility) { PlantIDModelIdentity.load(dir) }.value
             do { credits = try await Task.detached(priority: .userInitiated) { try PlantIDCredits.load(dir) }.value } catch {
@@ -238,8 +240,8 @@ struct PlantIDCreditsView: View {
 
     private var refText: String {
         let count = refCredits.map { "\($0.photos.formatted()) photos by \($0.authors.formatted()) photographers" } ?? "One photo per species"
-        let arrival = refPhotos.folder == nil ? " They arrive separately from the model; until then Identify shows the guide’s photos or a name." : ""
-        return "\(count) show what each suggestion looks like, beside your photo — from the iNaturalist Open Dataset, the Atlas of Living Australia (including the Australian Plant Image Index, Australian National Botanic Gardens) and Wikimedia Commons. Each photo is © its creator under the licence shown with it, credited wherever it appears. Where no field photo was usable, a herbarium specimen or a hand-held sprig stands in, marked on the photo.\(arrival)"
+        let arrival = refPhotos.folder == nil ? " They haven’t downloaded yet." : ""
+        return "\(count) show what each suggestion looks like. They come from the iNaturalist Open Dataset, the Atlas of Living Australia (including the Australian Plant Image Index, Australian National Botanic Gardens) and Wikimedia Commons. Each photo is © its creator under the licence shown with it. Some species have a photo of a herbarium specimen or a hand-held sprig instead of one taken in the field. These are labelled.\(arrival)"
     }
 
     private var headline: String {

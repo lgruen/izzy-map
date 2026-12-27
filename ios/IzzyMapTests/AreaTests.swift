@@ -341,7 +341,7 @@ struct AreaDownloaderTests {
         #expect(done[.season(2021)]?.cappedAt == 15)
         let under = AreaPlan.tiles(Self.box, zoom: 16).count { AreaPlan.packParent($0) == z15[0] }
         #expect(done[.season(2024)]?.cappedAt == nil && done[.season(2024)]?.stored == 1 + under)
-        #expect(AreaText.notes(done, .complete).contains { $0.contains("kept to statewide detail") })
+        #expect(AreaText.notes(done, .complete).contains { $0.contains("saved in statewide detail") })
         #expect(!store.run.failed)
         // the style knows the capped archive stops at z15
         #expect(store.styleSources.first { $0.layer == .season(2021) }?.maxZoom == 15)
@@ -726,8 +726,8 @@ struct AreaSetupTests {
         let known = AreaSetupPlan(box: Self.box, choices: [.seasons], detail: .fine, flown: all, free: nil)
         // the newest season (still being flown) is offered even where its pack has no photo yet
         #expect(known.layers == [.season(2024), .season(2026)])
-        #expect(known.line(for: .seasons).contains("2 of 7 seasons flown here"))
-        #expect(known.line(for: .seasons).contains("2025–26 may add newly flown places"))
+        #expect(known.line(for: .seasons).contains("2 of 7 seasons have photos here"))
+        #expect(known.line(for: .seasons).contains("2025–26 may gain more photos"))
         #expect(known.totalLine.hasPrefix("Up to"))
         var settled = known
         settled.incompleteSeason = nil
@@ -737,7 +737,7 @@ struct AreaSetupTests {
         var none = AreaSetupPlan(box: Self.box, choices: [.seasons], detail: .fine, flown: empty, free: nil)
         none.incompleteSeason = nil
         #expect(!none.isAvailable(.seasons) && !none.canDownload)
-        #expect(none.line(for: .seasons) == "Not flown inside the frame")
+        #expect(none.line(for: .seasons) == "No photos of this area")
     }
 
     /// Without season packs on the device, the bundled coverage grid says
@@ -747,11 +747,11 @@ struct AreaSetupTests {
         let touches = Dictionary(uniqueKeysWithValues: Season.all.map { ($0.year, $0.year == 2021 || $0.year == 2024) })
         let plan = AreaSetupPlan(box: Self.box, choices: [.seasons], detail: .fine, flown: [:], free: nil, touches: touches)
         #expect(plan.layers == [.season(2021), .season(2024), .season(2026)])
-        #expect(plan.line(for: .seasons).contains("3 of 7 seasons flown here"))
+        #expect(plan.line(for: .seasons).contains("3 of 7 seasons have photos here"))
         let big = AreaBox(west: 146.0, south: -43.0, east: 146.3, north: -42.7)
         let wide = AreaSetupPlan(box: big, choices: [.seasons], detail: .finest, flown: [:], free: nil, touches: touches)
         #expect(wide.canDownload)
-        #expect(wide.line(for: .seasons).contains("less detail where too large"))
+        #expect(wide.line(for: .seasons).contains("less detail where the area is too large"))
         // the bundled grid itself, over Hobart
         let grid = Footprint.Grid(zoom: 11, x0: 1860, y0: 1270, cols: 40, rows: 40)
         let cell = TileID(longitude: Self.box.centre.longitude, latitude: Self.box.centre.latitude, zoom: 11)
@@ -770,7 +770,7 @@ struct AreaSetupTests {
         // short of room: still possible (Try Anyway), but said
         let tight = AreaSetupPlan(box: Self.box, choices: [.aerial], detail: .finest, flown: [:], free: 10_000_000)
         #expect(tight.canDownload && tight.shortfall != nil)
-        #expect(tight.problem?.contains("free while it arrives") == true)
+        #expect(tight.problem?.contains("of free space") == true)
         let big = AreaBox(west: 146.0, south: -43.0, east: 146.3, north: -42.7)
         let over = AreaSetupPlan(box: big, choices: [.aerial], detail: .finest, flown: [:], free: nil)
         #expect(!over.canDownload)

@@ -165,10 +165,10 @@ private struct PinsHome: View {
                     if !store.activeProjects.isEmpty { Text("Projects").panelHeader() }
                 } footer: {
                     if store.pins.isEmpty {
-                        Text("Long-press the map to place a pin; it joins the project you used last.")
+                        Text("To add a pin, long-press the map. It goes into the project you used last.")
                             .foregroundStyle(DesignColor.secondaryInk)
                     } else if store.activeProjects.isEmpty {
-                        Text("Unfiled pins are in no project; a pin’s card files it in one.")
+                        Text("These pins aren’t in a project. To add one to a project, open the pin.")
                             .foregroundStyle(DesignColor.secondaryInk)
                     }
                 }
@@ -359,7 +359,7 @@ private struct ProjectPage: View {
 
                 Section {
                     if list.isEmpty {
-                        Text(record == nil ? "No unfiled pins." : "No pins yet. Choose this project on a pin’s card to file the pin here.")
+                        Text(record == nil ? "No unfiled pins." : "No pins yet. To add one, open a pin and choose this project.")
                             .font(.subheadline)
                             .foregroundStyle(DesignColor.secondaryInk)
                             .padding(.vertical, 4)
@@ -441,7 +441,7 @@ private struct ProjectPage: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if archived {
-                Text("Its pins are off the map. Unarchive it (Edit) to show them again.")
+                Text("This project’s pins are hidden from the map. To show them, tap Edit and unarchive the project.")
                     .font(.footnote)
                     .foregroundStyle(DesignColor.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
@@ -614,7 +614,7 @@ private struct RecentlyDeletedPage: View {
                     }
                 }
             } footer: {
-                Text("Deleted pins and projects stay here for 30 days, then they’re gone for good.")
+                Text("Deleted pins and projects stay here for 30 days. After that, they’re permanently deleted.")
                     .foregroundStyle(DesignColor.secondaryInk)
                     // "Delete all now"'s question hangs here, just above its
                     // button: the button's section goes with what it deletes,

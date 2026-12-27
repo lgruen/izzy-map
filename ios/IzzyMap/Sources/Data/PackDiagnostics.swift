@@ -28,12 +28,13 @@ enum PackDiagnostics {
         lines.append("plant ID folder: \(store.plantIDDirectory?.path(percentEncoded: false) ?? "none")")
         lines.append("plant ID source: \(PlantIDSession.source(packs: store).map { "\($0)" } ?? "none")")
         lines.append("Identify open: \(PlantIDOpenTiming.lastLine ?? "none recorded")")
-        if case let .files(dir)? = PlantIDSession.source(packs: store) {
+        lines.append("chip: \(PlantIDEncoder.chip ?? "?") · encoder pack: \(Pack.encoder?.rawValue ?? "NONE — can't identify")")
+        if case let .files(dir, encoder)? = PlantIDSession.source(packs: store) {
             let id = await Task.detached { PlantIDModelIdentity.load(dir) }.value
             lines.append("plant ID model: \(id.map { "\($0.line)\($0.summary.map { " · \($0)" } ?? "")" } ?? "no pipeline.json model block")")
             lines.append("plant ID last load: \(PlantIDLoadLog.lastLine ?? "none recorded")")
-            let copy = await Task.detached { PlantIDModelCopy.describe() }.value
-            lines.append("plant ID app copy: \(copy ?? "none")")
+            let first = await Task.detached { PlantIDLoadLog.isFirstLoad(encoder) }.value
+            lines.append("plant ID prepared by the system: \(first ? "no" : "yes") (\(PlantIDEncoder.runtime))")
         }
         if let dir = PlantIDRefPhotos.locate(packs: store) {
             let index = await Task.detached {
@@ -298,8 +299,8 @@ struct PackDiagnosticsView: View {
                     .padding([.horizontal, .top], 16)
             }
             #endif
-            if case let .files(dir)? = PlantIDSession.source(packs: packs) {
-                PlantIDBenchmarkSection(dir: dir)
+            if case let .files(dir, encoder)? = PlantIDSession.source(packs: packs) {
+                PlantIDBenchmarkSection(dir: dir, encoder: encoder)
                     .padding([.horizontal, .top], 16)
             }
             Text(report)

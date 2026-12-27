@@ -181,7 +181,9 @@ nonisolated final class ApplePackSystem: PackSystem {
                 if refused { blocked.insert(pack) }
                 continue
             }
-            let folder = Self.otherFilesFolder(pack, manager: manager, fileManager: fileManager, refused: &refused)
+            var folder = Self.otherFilesFolder(pack, manager: manager, fileManager: fileManager, refused: &refused)
+            // the whole folder: iOS stages only the paths asked for
+            if folder != nil, pack.isEncoder { folder = Self.lookUp(pack.rawValue, manager: manager, refused: &refused) }
             guard pack.otherFiles.isEmpty || folder != nil else {
                 // an older version lacks the marker file; a refused lookup says nothing
                 if pack == .plantid, !refused,
@@ -541,6 +543,7 @@ nonisolated final class FakePackSystem: PackSystem {
             let marker: String? = switch pack {
             case .plantid: "\(PlantIDFiles.folder)/\(PlantIDFiles.pipeline)"
             case .refphotos: "\(RefPhotoFiles.folder)/\(RefPhotoFiles.index)"
+            case .encoderH17p, .encoderH18p, .encoderH19p: "\(pack.rawValue)/\(EncoderFiles.manifest)"
             default: nil
             }
             if let directory, let marker, FileManager.default.fileExists(atPath: directory.appending(path: marker).path(percentEncoded: false)) {
@@ -548,7 +551,7 @@ nonisolated final class FakePackSystem: PackSystem {
             }
         }
         return PackResolution(location: DataLocation(origin: .assetPacks, archives: archives), installed: have,
-                              systemLocal: local, plantID: nil, outdated: outdated, folders: folders, blocked: blocked)
+                              systemLocal: local, plantID: folders[.plantid], outdated: outdated, folders: folders, blocked: blocked)
     }
 }
 #endif

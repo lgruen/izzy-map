@@ -117,7 +117,7 @@ final class AreaTests: XCTestCase {
         startFraming(app)
         let size = app.staticTexts["framing-size"]
         XCTAssertTrue(size.waitForExistence(timeout: patience(5)))
-        XCTAssertEqual(size.label, "Too big — zoom in")
+        XCTAssertEqual(size.label, "Too big. Zoom in.")
         XCTAssertEqual(app.descendants(matching: .any)["framing-gauge"].value as? String, "over the limit")
         XCTAssertFalse(app.buttons["framing-next"].isEnabled)
         app.buttons["framing-cancel"].tap()

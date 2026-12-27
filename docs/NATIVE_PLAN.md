@@ -59,7 +59,8 @@ Decisions already taken (Leo, 2026-11-03):
 | `vector` | TASVEG, geology, pre-1750 | 0.39 GB | essential (installs with the app) |
 | `topo` | topo z0–15 | 2.04 GB | prefetch (starts during install) |
 | `relief` | relief shading, pre-rendered AVIF (see §3) | 1.29 GB | prefetch |
-| `plantid` | Core ML encoder (w8, compiled) + head + int8 kNN bank + prior + credits | 0.73 GB | prefetch |
+| `plantid` | head + int8 kNN bank + prior + credits | 0.27 GB | prefetch |
+| `encoder-h17p`, `encoder-h18p`, `encoder-h19p` | the encoder compiled for the Neural Engine of the iPhone 16 / 17 / 18 Pro families | 0.64–0.85 GB each | on demand; the app gets its chip's at launch |
 | `aerial` | statewide photo mosaic | 1.93 GB | on demand (one tap) |
 | `tasmap` | paper-map scans | 3.24 GB | on demand |
 | `season-2020` … `season-2026` | one per flying season | 0.21–0.99 GB | on demand; plus "all seasons" |
@@ -85,8 +86,8 @@ Decisions already taken (Leo, 2026-11-03):
 - Everything lives in Application Support, excluded from iCloud backup.
   The Storage screen shows per-item sizes and free space, and Remove for any
   on-demand pack or extra.
-- `plantid` (milestone 6): the w8 encoder compiled to `.mlmodelc` plus the
-  scorer's tables and credits in a `plantid/` folder, staged and packed by
+- `plantid` (milestone 6): the scorer's tables and credits in a `plantid/` folder
+  (until 2026-12-27 with the encoder, now in `encoder-<chip>`), staged and packed by
   `build_packs.py plantid` (pipeline/plantid/README.md "Shipping artefacts").
   A pack of its own, not in the app bundle (0.84 GB would fit under the App
   Store's 4 GB): in the bundle every app update would carry it, and CI —
@@ -175,7 +176,7 @@ option; simulator problems on 27.1).
   for this version yet", no Get). Directories inside packs ARE addressable:
   the header says `url(for:)` "supports retrieving entire directories —
   including packages" and that all packs share one namespace with
-  subdirectories, so `plantid/PlantEncoder-w8.mlmodelc/` needs no
+  subdirectories, so a model folder needs no
   repackaging. Hidden Diagnostics (long-press the Storage gauge or "Model
   & training photos") shows the system's and the app's view of every pack.
 - **Download queue (2026-11-04, field report iPhone 16e / iOS 27.2):**

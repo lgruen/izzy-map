@@ -26,6 +26,31 @@ struct PackTests {
         #expect(Pack.allCases.filter(\.isRemovable).count == 9)
     }
 
+    /// Every device gets the encoder of its own chip and no other; a chip
+    /// without one can't identify, and Identify says so.
+    @Test func eachChipHasItsOwnEncoder() {
+        #expect(Pack.encoder == .encoderH17p)   // the simulator stands in for a 16e
+        #expect(Pack.allCases.filter(\.isEncoder) == [.encoderH17p])
+        #expect(Pack.encoder(chip: "h19p") == .encoderH19p)
+        #expect(Pack.encoder(chip: "h20p") == nil && Pack.encoder(chip: nil) == nil)
+        #expect(EncoderFiles.asset(in: URL(filePath: "/x/encoder-h18p")).lastPathComponent == "PlantEncoder-w8.h18p.aimodelc")
+        #expect(PlantIDModelPresence.of(hasSource: false, resolved: true, chip: "h20p") == .unsupported(chip: "h20p"))
+        #expect(CoreArrival.core.contains(.encoderH17p))
+    }
+
+    /// Core AI may end the process while preparing: the next launch leaves
+    /// that model alone, a new one gets its try.
+    @Test func anUnfinishedPreparationIsNotRepeated() throws {
+        let defaults = try #require(UserDefaults(suiteName: "preparation-test"))
+        defaults.removePersistentDomain(forName: "preparation-test")
+        #expect(PlantIDPreparation.begin("a", defaults))
+        #expect(!PlantIDPreparation.begin("a", defaults))
+        #expect(PlantIDPreparation.begin("b", defaults))
+        PlantIDPreparation.end(defaults)
+        #expect(PlantIDPreparation.begin("b", defaults))
+        defaults.removePersistentDomain(forName: "preparation-test")
+    }
+
     @Test func fileNamesAreUniqueInTheSharedNamespace() {
         let names = Archive.allCases.map(\.fileName)
         #expect(Set(names).count == names.count)

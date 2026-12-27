@@ -180,7 +180,48 @@ p4 1.1 GB. RSS counts the mapped weight file, and footprint does not. Which
 of the two iOS jetsam effectively charges on the 16e is exactly what the
 pending TestFlight test measures, so the Mac numbers don't settle it.
 
-**Shipped (decided 2026-11-04, milestone 6): the 8-bit w8 encoder.** It
+### Load time: Core AI, compiled per chip (since 2026-12-27)
+
+The app no longer ships the Core ML encoder described below but the same
+8-bit weights for Core AI (`export_coreai.py` → `PlantEncoder-w8.aimodel`),
+compiled ahead of time for one chip's Neural Engine (`compile_coreai.py`), in
+a pack per chip. Leo reported loads of *minutes* on the iPhone 16e. Reading
+0.6 GB isn't the cost: the Neural Engine runs only programs compiled for the
+exact chip, so Core ML compiled the whole network on the device, and cached
+that under the model folder's path. Measured on the M4 (macOS 27.3), load +
+first prediction:
+
+| | first load | later loads | per photo | model folder moved |
+|---|---|---|---|---|
+| Core ML, Neural Engine (before) | 8 s | 0.15 s | 0.08 s | compiles again (6.8 s) |
+| Core ML, GPU | 2–3 s | 0.65 s | 0.28 s | – |
+| Core AI, GPU | 1.5–3 s | 0.34 s | 0.17 s | still cached (goes by content) |
+| Core AI, Neural Engine, compiled on the device | 26 s | 0.08 s | 0.05 s | – |
+| **Core AI, Neural Engine, compiled ahead of time (ships)** | **1.4–10 s** | **0.08 s** | 0.05 s | – |
+
+The first load varies: 1.4–4 s the first time a program asked, 8–10 s after
+the prepared copy had been deleted. The app does it when the pack arrives
+(`PlantIDPreparation`), not when Identify opens (Apple's advice); iOS repeats
+it after a system update and keeps the prepared copy (~0.6 GB, `.persistent`)
+beside the pack's file. **Not measured yet: any of this on an iPhone**
+(Diagnostics ▸ Benchmark identifier load).
+
+On 200 A-test photos the app's Swift encoder + scorer against the Core ML w8
+embeddings: cosine mean 0.9998, min 0.9994, the same first answer on 198 (200
+of 200 against full precision, with real locations). So the heads, the bank
+and all evaluation numbers (made with Core ML w8) stand. That check runs the
+build for the Mac's chip (h16g); the phones' builds can't run on the Mac.
+
+Chips: h17p = all iPhone 16 models (639 MB), h18p = 17, 17 Pro, Air, 17e
+(639 MB), h19p = 18 Pro, 18 Pro Max, Duo (852 MB): every iPhone since the 16e
+(Xcode's device table, 2026-12). Which chip name goes with which group is
+partly inferred; Diagnostics shows the phone's own ("chip: …"). There is no
+model for other chips (Leo, 2026-12-27) and Identify says so there; adding
+one: CLAUDE.md "Plant-ID encoder". `--preferred-compute gpu` is no use: the
+asset holds no compiled code and ran on the Neural Engine anyway
+(bit-identical outputs).
+
+**Shipped until 2026-12-27 (decided 2026-11-04, milestone 6): the 8-bit w8 encoder in Core ML.** It
 ties fp16 (94.69 vs 94.67 % top-1, noise) at half the size, so the
 `plantid` pack (`pipeline/build_packs.py plantid`, 0.73 GB on the device,
 0.68 GB `.aar`) holds, in a `plantid/` folder:

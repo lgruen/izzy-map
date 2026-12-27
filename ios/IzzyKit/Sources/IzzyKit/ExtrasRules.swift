@@ -452,9 +452,9 @@ public struct ExtrasBatch: Sendable {
         case let .stopped(stop):
             switch stop {
             case .cancelled: return "\(ExtrasText.megabytes(bytesPresent)) of \(ExtrasText.megabytes(totalBytes)) on this device"
-            case .offline: return "Stopped — needs reception. What arrived is kept."
-            case .captivePortal: return "Stopped — a Wi-Fi login page may be in the way."
-            case let .needsSpace(bytes): return "Not enough free space — needs about \(ExtrasText.megabytes(bytes)) free."
+            case .offline: return "Stopped. Connect to the internet to continue."
+            case .captivePortal: return "Stopped. If your Wi-Fi network has a sign-in page, sign in first, then try again."
+            case let .needsSpace(bytes): return "Not enough space. This needs about \(ExtrasText.megabytes(bytes)) free."
             }
         }
     }

@@ -150,7 +150,7 @@ struct SearchModelTests {
         let m = SearchModel(store: broken)
         m.begin()
         for _ in 0 ..< 100 where m.status == .loading { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(m.status == .failed("Update the app to search"))
+        #expect(m.status == .failed("Update IzzyMap to use search"))
         m.query = "hobart"
         m.query = "hobarts"
         try await Task.sleep(for: .milliseconds(50))

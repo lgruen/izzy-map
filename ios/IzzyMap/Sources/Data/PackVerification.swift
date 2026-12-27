@@ -5,7 +5,7 @@ import IzzyKit
 /// verdict is keyed on. After the iPad ran out of space mid-download
 /// (2026-11-06) the system reported packs "downloaded" whose files were
 /// cut short — a truncated PMTiles must never reach MapLibre, nor a
-/// truncated model Core ML: `PackStore` treats a damaged pack as missing
+/// truncated model Core AI: `PackStore` treats a damaged pack as missing
 /// and marks it unusable (never removed by the app: `PackStore.unusable`).
 nonisolated enum PackVerification {
     /// The files to look at, nil when the resolution has none for the pack
@@ -14,9 +14,11 @@ nonisolated enum PackVerification {
         switch pack {
         case .plantid:
             guard let dir = found.folders[.plantid] ?? found.plantID else { return nil }
-            let encoder = dir.appending(path: PlantIDFiles.encoder, directoryHint: .isDirectory)
             return PlantIDFiles.packPaths.filter { !$0.hasSuffix("/") }.map { dir.appending(path: String($0.dropFirst(PlantIDFiles.folder.count + 1))) }
-                + [encoder.appending(path: "model.mil"), encoder.appending(path: "weights/weight.bin")]
+        case .encoderH17p, .encoderH18p, .encoderH19p:
+            guard let dir = found.folders[pack] else { return nil }
+            let manifest = dir.appending(path: EncoderFiles.manifest), asset = EncoderFiles.asset(in: dir)
+            return [manifest] + PackIntegrity.encoderFiles(manifest).keys.sorted().map { asset.appending(path: $0) }
         case .refphotos:
             guard let dir = found.folders[.refphotos] else { return nil }
             return [dir.appending(path: RefPhotoFiles.index)]
@@ -37,6 +39,8 @@ nonisolated enum PackVerification {
         case .plantid:
             guard let dir = found.folders[.plantid] ?? found.plantID else { return nil }
             return plantID(dir)
+        case .encoderH17p, .encoderH18p, .encoderH19p:
+            return found.folders[pack].map(encoder)
         case .refphotos:
             guard let dir = found.folders[.refphotos] else { return nil }
             return PackIntegrity.refPhotos(dir, prefix: RefPhotoFiles.folder + "/")
@@ -51,7 +55,12 @@ nonisolated enum PackVerification {
     /// model load, `PlantIDEngine`).
     static func plantID(_ dir: URL) -> PackIntegrity.Report {
         let required = PlantIDFiles.packPaths.filter { !$0.hasSuffix("/") }.map { String($0.dropFirst(PlantIDFiles.folder.count + 1)) }
-        return PackIntegrity.plantID(dir, prefix: PlantIDFiles.folder + "/", encoder: PlantIDFiles.encoder, required: required)
+        return PackIntegrity.plantID(dir, prefix: PlantIDFiles.folder + "/", required: required)
+    }
+
+    /// An `encoder-<chip>` folder (also before every model load).
+    static func encoder(_ dir: URL) -> PackIntegrity.Report {
+        PackIntegrity.encoder(EncoderFiles.asset(in: dir), manifest: dir.appending(path: EncoderFiles.manifest), prefix: dir.lastPathComponent + "/")
     }
 
     /// Posted (object: the pack's raw value) when a reader finds a pack's

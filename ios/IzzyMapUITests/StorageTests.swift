@@ -121,7 +121,7 @@ final class StorageTests: XCTestCase {
         // one pack at a time (the store's queue): 5 seasons × 1 s
         let app = launch(packs: "vector,topo,relief,season-2023,season-2024", seconds: 1)
         openStorage(app)
-        let note = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Still being flown'")).firstMatch
+        let note = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'This season’s photos'")).firstMatch
         for _ in 0 ..< 10 where !note.exists { drag(app, under: "Storage") }
         XCTAssertTrue(note.exists)
         let all = app.buttons["seasons-get-all"]
@@ -147,7 +147,7 @@ final class StorageTests: XCTestCase {
         app.launch()
         let chip = app.buttons["maps-arriving"]
         XCTAssertTrue(chip.waitForExistence(timeout: patience(15)))
-        XCTAssertTrue(chip.label.contains("plant identification model"), chip.label)
+        XCTAssertTrue(chip.label.lowercased().contains("plant identification"), chip.label)
         XCTAssertTrue(chip.label.contains("83 percent"), chip.label)
         chip.tap()
         XCTAssertTrue(app.navigationBars["Storage"].waitForExistence(timeout: patience(5)))

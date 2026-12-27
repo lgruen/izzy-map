@@ -183,7 +183,7 @@ struct LayersSheet: View {
         let more = idle.isEmpty ? "" : " · \(StorageText.size(bytes)) more"
         let text: String = switch status {
         case let .downloading(f): idle.isEmpty ? "Downloading \(StorageText.percent(f ?? 0))" : "\(StorageText.percent(f ?? 0))\(more)"
-        case .paused(.offline): idle.isEmpty ? "Waiting for a connection" : "Waiting\(more)"
+        case .paused(.offline): idle.isEmpty ? "Waiting for an internet connection" : "Waiting\(more)"
         case .paused: idle.isEmpty ? "Paused" : "Paused\(more)"
         default: StorageText.size(bytes)
         }
@@ -224,9 +224,9 @@ struct LayersSheet: View {
     /// Status shows only what's NOT on the device: a pack on the device is
     /// the normal case and needs no words (no "On iPhone" × 8).
     /// Not on the device: it streams while online; offline it says what it
-    /// needs, in the states' words ("needs reception", App/FirstLaunch.swift).
+    /// needs.
     private func status(_ base: BaseMap) -> String? {
-        let streams = Connectivity.shared.online ? "Streams online" : "Needs reception"
+        let streams = Connectivity.shared.online ? "Online only" : "Needs internet"
         if let archive = base.archive {
             return model.data.url(for: archive) != nil ? nil : streams
         }
@@ -572,7 +572,7 @@ private struct SeasonControl: View {
                         labels: seasons.map(\.label), shownHere: shownHere)
             SeasonCaption(model: model, map: model.map, shownHere: $shownHere)
             if seasons[cutoff].isIncomplete {
-                Text("This season is still being flown — more areas appear over time.")
+                Text("This season’s photos are still being taken. More areas will be added.")
                     .font(.footnote).foregroundStyle(DesignColor.secondaryInk)
             }
         }

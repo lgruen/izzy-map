@@ -120,7 +120,7 @@ struct StorageView: View {
             } header: {
                 Text("Extra maps").panelHeader().id("more")
             } footer: {
-                Text("While a map isn't on this \(DeviceNoun.current), it streams when there's reception.")
+                Text("You can also use these maps without downloading them, when you’re online.")
                     .foregroundStyle(DesignColor.secondaryInk)
             }
             .panelRows()
@@ -131,7 +131,7 @@ struct StorageView: View {
             } header: {
                 Text("Photos by season").panelHeader().id("seasons")
             } footer: {
-                Text("Each season's photos cover only the areas flown that year — the ink on each map.")
+                Text("Each season has photos of some areas only. The small maps show which.")
                     .foregroundStyle(DesignColor.secondaryInk)
             }
             .panelRows()
@@ -143,7 +143,7 @@ struct StorageView: View {
             } header: {
                 Text("Field guide").panelHeader().id("extras")
             } footer: {
-                Text("Fetched by this \(DeviceNoun.current) from their publishers, for your own use. Downloads carry on while IzzyMap is closed.")
+                Text("These come straight from their publishers and are for your own use. Downloads continue while IzzyMap is closed.")
                     .foregroundStyle(DesignColor.secondaryInk)
             }
             .panelRows()
@@ -249,7 +249,7 @@ struct StorageView: View {
         } header: {
             Text("Core maps & plant ID").panelHeader().id(StorageTarget.core)
         } footer: {
-            Text("These arrive with the app and stay up to date by themselves — plant identification too.")
+            Text("These download with the app and update automatically.")
                 .foregroundStyle(DesignColor.secondaryInk)
         }
     }
@@ -291,7 +291,7 @@ struct StorageView: View {
                     .frame(width: StorageMetrics.thumbWidth, height: StorageMetrics.thumbHeight)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("All seasons").foregroundStyle(DesignColor.ink)
-                    Text(idle.isEmpty ? "\(here) of \(Season.all.count) on this \(DeviceNoun.current) · the rest are coming"
+                    Text(idle.isEmpty ? "\(here) of \(Season.all.count) on this \(DeviceNoun.current) · downloading the rest"
                                       : "\(here) of \(Season.all.count) on this \(DeviceNoun.current) · \(StorageText.size(bytes)) to get")
                         .font(.subheadline).monospacedDigit()
                         .foregroundStyle(DesignColor.secondaryInk)
@@ -340,11 +340,11 @@ struct StorageView: View {
         @MainActor func message(_ storage: StorageModel) -> String {
             switch self {
             case let .pack(p):
-                "Frees \(StorageText.size(storage.bytes(p))). The map streams it while there's reception, and you can get it again any time."
+                "This frees \(StorageText.size(storage.bytes(p))). You can still see this map when you’re online, and you can download it again at any time."
             case .stop:
-                "What has arrived is removed. You can get it again any time."
+                "The part already downloaded will be deleted. You can start again at any time."
             case let .extra(k):
-                "Frees \(StorageText.size(storage.extrasStatus[k]?.bytesPresent ?? 0)). Single \(k.noun)s still open when there's reception."
+                "This frees \(StorageText.size(storage.extrasStatus[k]?.bytesPresent ?? 0)). You can still open each \(k.noun) when you’re online."
             }
         }
     }
@@ -567,7 +567,7 @@ private struct CoreSummaryRow<Thumb: View>: View {
         .buttonStyle(.plain)
         .hoverEffect(.highlight)
         .accessibilityLabel("Core maps and plant identification, on this \(DeviceNoun.current), \(StorageText.size(bytes))")
-        .accessibilityHint(expanded ? "Hides the four packs" : "Shows the four packs")
+        .accessibilityHint(expanded ? "Hides the list" : "Shows the list")
         .accessibilityIdentifier("core-summary")
     }
 }
@@ -589,7 +589,7 @@ private struct PackRow<Thumb: View>: View {
 
     private var note: String? {
         if status == .unpublished {
-            return pack.isRemovable ? "You can get it once it's published." : "It downloads by itself once it's published."
+            return pack.isRemovable ? "You can download it when it’s ready." : "It will download automatically when it’s ready."
         }
         return pack.storageNote
     }
@@ -735,7 +735,7 @@ private struct LayerThumb: View {
     var body: some View {
         ZStack {
             Rectangle().fill(.fill.tertiary)
-            Image(systemName: pack == .plantid || pack == .refphotos ? "leaf" : "map")
+            Image(systemName: pack.gaugeCategory == .plantID ? "leaf" : "map")
                 .foregroundStyle(DesignColor.secondaryInk)
         }
         .frame(width: StorageMetrics.thumbWidth, height: StorageMetrics.thumbHeight)
@@ -816,8 +816,8 @@ extension ExtraKind {
     /// "3 no longer published"
     func goneNote(_ n: Int) -> String {
         switch self {
-        case .photos: "\(count(n)) no longer on the Understorey Network site"
-        default: "\(count(n)) no longer published"
+        case .photos: "\(count(n)) no longer available from the Understorey Network"
+        default: "\(count(n)) no longer available"
         }
     }
 }
@@ -893,7 +893,7 @@ private struct ExtraRow: View {
         guard let batch else { return [] }
         var out: [String] = []
         if batch.goneCount > 0 { out.append(kind.goneNote(batch.goneCount)) }
-        if batch.skippedCount > 0, !isRunning { out.append("\(kind.count(batch.skippedCount)) failed — tried again next time IzzyMap opens") }
+        if batch.skippedCount > 0, !isRunning { out.append("\(kind.count(batch.skippedCount)) didn’t download. IzzyMap will try again the next time you open it.") }
         return out
     }
 

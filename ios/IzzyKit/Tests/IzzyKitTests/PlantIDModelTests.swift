@@ -172,7 +172,7 @@ import Testing
         let far = m.identify(embedding: [1, 0.05, 0.05], location: GeoPoint(longitude: 147.33, latitude: -42.6))
         #expect(far.nearbySpecies == 0, "usedLocation \(far.usedLocation)")
         // sparse sentence claims the counted radius (the badges' 10 km), never σ
-        #expect(far.locationEffect == "no plants are recorded within 10 km, so the photo and records further afield decide.")
+        #expect(far.locationEffect == "no plants are recorded within 10 km, so records from further away were used.")
         #expect(far.priorSigmaKm != nil && PlantIDResult(answer: .notSure, candidates: [], genera: [], usedLocation: true, nearbySpecies: 0, priorSigmaKm: 20).locationEffect == far.locationEffect)
         let g = m.identify(embedding: [1, 1, 0.9], location: nil)
         guard case let .genus(name, _) = g.answer else { Issue.record("genus expected: \(g.answer)"); return }

@@ -1,19 +1,13 @@
-import CoreML
 import Foundation
 import IzzyKit
 import os
 import Synchronization
 
-/// Turns the 1 × 3 × 224 × 224 input into the 1024-value embedding.
-nonisolated protocol PlantEncoding: Sendable {
-    func embedding(_ tensor: [Float]) async throws -> [Float]
-}
-
 /// Where the identifier's files are.
 nonisolated enum PlantIDSource: Sendable, Equatable {
-    /// The `plantid` pack (or the DEBUG `-plantIDDir` folder): the compiled
-    /// encoder and the scorer's tables side by side.
-    case files(URL)
+    /// The `plantid` pack's folder (the scorer's tables) and this chip's
+    /// encoder pack's.
+    case files(URL, encoder: URL)
     #if DEBUG
     /// `-plantIDFake <species|genus|unsure>`: a synthetic scorer over real
     /// UN species and a fixed embedding (UI tests, screenshots).
@@ -26,65 +20,22 @@ nonisolated enum PlantIDFailure: LocalizedError, Equatable {
     /// The pack's files are cut short (`PackVerification`): the store marks
     /// the pack unusable (reinstalling IzzyMap downloads it again).
     case damaged(String)
+    /// Preparing the model for this device needs this many bytes free.
+    case noSpace(Int64)
     case model(String)
     case prediction(String)
 
     /// What Identify says about a damaged model.
-    static let incomplete = "The identification model is incomplete on this device."
+    static let incomplete = "Plant identification didn’t download correctly. Go to Layers, then Offline maps & storage, to see how to fix it."
 
     var errorDescription: String? {
         switch self {
-        case .missingFiles: "The identification model’s files aren’t complete on this device."
-        case .damaged: Self.incomplete
-        case let .model(why): "The identification model couldn’t be loaded (\(why))."
-        case let .prediction(why): "The photo couldn’t be identified (\(why))."
-        }
-    }
-}
-
-/// The Core ML image encoder (BioCLIP 2.5, 8-bit weights), compute units
-/// CPU + Neural Engine unless the benchmark asks otherwise. Loaded on first
-/// use, released when Identify closes and on a memory warning: ~1.1 GB of
-/// app memory while loaded, ~0.3 s to load again (device, build 12).
-nonisolated final class CoreMLPlantEncoder: PlantEncoding, @unchecked Sendable {
-    let model: MLModel
-    /// Explicitly CPU+ANE, not .all (device benchmark, build 12: .all's first
-    /// load took 35-45 s; 315 ms load, 53 ms predictions, ~1.1 GB loaded).
-    static let defaultUnits: MLComputeUnits = .cpuAndNeuralEngine
-
-    static func load(_ url: URL, units: MLComputeUnits = defaultUnits) async throws -> CoreMLPlantEncoder {
-        let config = MLModelConfiguration()
-        config.computeUnits = units
-        config.modelDisplayName = "PlantEncoder-w8"
-        do {
-            return CoreMLPlantEncoder(model: try await MLModel.load(contentsOf: url, configuration: config))
-        } catch {
-            throw PlantIDFailure.model(error.localizedDescription)
-        }
-    }
-
-    private init(model: MLModel) { self.model = model }
-
-    /// An all-zero input (the warm-up prediction).
-    static let blank = [Float](repeating: 0, count: 3 * PlantIDPreprocess.size * PlantIDPreprocess.size)
-
-    func embedding(_ tensor: [Float]) async throws -> [Float] {
-        let input = MLMultiArray(MLShapedArray<Float>(scalars: tensor, shape: [1, 3, PlantIDPreprocess.size, PlantIDPreprocess.size]))
-        let features = try MLDictionaryFeatureProvider(dictionary: ["pixel_values": MLFeatureValue(multiArray: input)])
-        let out = try await model.prediction(from: features)
-        guard let e = out.featureValue(for: "embedding")?.multiArrayValue else {
-            throw PlantIDFailure.prediction("no embedding output")
-        }
-        return MLShapedArray<Float>(e).scalars
-    }
-
-    static func name(_ units: MLComputeUnits) -> String {
-        switch units {
-        case .cpuOnly: "CPU only"
-        case .cpuAndGPU: "CPU+GPU"
-        case .all: "all"
-        case .cpuAndNeuralEngine: "CPU+ANE"
-        @unknown default: "units \(units.rawValue)"
+        case .missingFiles, .damaged: Self.incomplete
+        case let .noSpace(need):
+            "Plant identification needs \(need.formatted(.byteCount(style: .file))) of free space to get ready. Free up some space, then try again."
+        // why: in the log (`PlantIDSession`), not for her
+        case .model: "Plant identification couldn’t start. Close IzzyMap, open it again, and try once more."
+        case .prediction: "Something went wrong while looking at this photo. Try again."
         }
     }
 }
@@ -133,12 +84,12 @@ actor PlantIDEngine {
         }
     }
 
-    /// Timed (the Diagnostics line): the scorer's files, Core ML's load,
+    /// Timed (the Diagnostics line): the scorer's files, the encoder's load,
     /// a first prediction (warm-up: the first one carries one-off setup
     /// costs that would otherwise land on her first Identify).
     private static func load(_ source: PlantIDSource, scorer known: PlantIDModel?) async throws -> (PlantIDModel, any PlantEncoding) {
         switch source {
-        case let .files(dir):
+        case let .files(dir, encoderDir):
             let start = ContinuousClock.now
             var mark = start
             var steps: [String] = []
@@ -147,18 +98,15 @@ actor PlantIDEngine {
                 steps.append("\(name) \(Int(((now - mark) / .milliseconds(1)).rounded())) ms")
                 mark = now
             }
-            let encoderURL = dir.appending(path: PlantIDFiles.encoder, directoryHint: .isDirectory)
-            guard FileManager.default.fileExists(atPath: encoderURL.appending(path: "coremldata.bin").path(percentEncoded: false))
-            else { throw PlantIDFailure.missingFiles }
             guard PlantIDModel.available(in: dir) else { throw PlantIDFailure.missingFiles }
             // complete files only: a model cut short (storage ran out
             // mid-download, yet the system said "downloaded") fails deep in
-            // the scorer or Core ML with a baffling error — the store
-            // marks the pack unusable instead (a few ms: sizes and blob headers)
-            let report = PackVerification.plantID(dir)
-            if report.isDamaged {
+            // the scorer or Core AI with a baffling error — the store
+            // marks the pack unusable instead (a few ms: sizes)
+            for (pack, report) in [(Pack.plantid.rawValue, PackVerification.plantID(dir)),
+                                   (encoderDir.lastPathComponent, PackVerification.encoder(encoderDir))] where report.isDamaged {
                 Self.logger.error("plant ID files damaged: \(report.summary ?? "", privacy: .public)")
-                NotificationCenter.default.post(name: PackVerification.damagedNotification, object: Pack.plantid.rawValue)
+                NotificationCenter.default.post(name: PackVerification.damagedNotification, object: pack)
                 throw PlantIDFailure.damaged(report.summary ?? "")
             }
             step("integrity")
@@ -171,27 +119,21 @@ actor PlantIDEngine {
                 let m = scorer.parameters
                 Self.logger.info("model: \(scorer.labels.count) classes, T \(m.temperature), ladder \(m.ladder.species) / \(m.ladder.genus)")
             }
-            // the app's own copy of the encoder (made on first use of a model)
-            let placed = await PlantIDModelCopy.place(dir)
-            step("app copy \(placed.note)")
-            let units = CoreMLPlantEncoder.defaultUnits
-            var location = placed.location
-            let encoder: CoreMLPlantEncoder
+            let first = PlantIDLoadLog.isFirstLoad(encoderDir)
+            let encoder = try await PlantIDEncoder.load(EncoderFiles.asset(in: encoderDir), manifest: encoderDir.appending(path: EncoderFiles.manifest))
+            step("encoder load")
             do {
-                encoder = try await CoreMLPlantEncoder.load(placed.url, units: units)
-            } catch where placed.location == .appCopy {
-                // a damaged copy: gone (made again next time), the pack's own now
-                Self.logger.error("app copy failed to load (\(String(describing: error), privacy: .public)); loading from the pack")
-                await PlantIDModelCopy.discard(placed.url)
-                encoder = try await CoreMLPlantEncoder.load(encoderURL, units: units)
-                location = .pack
+                _ = try await encoder.embedding(PlantIDEncoder.blank)
+                step("warm-up prediction")
+            } catch {
+                // not fatal (iOS may refuse the hardware to an app just sent to
+                // the background): identifying tries again
+                Self.logger.error("warm-up failed: \(String(describing: error), privacy: .public)")
+                step("warm-up FAILED")
             }
-            step("Core ML load")
-            _ = try? await encoder.embedding(CoreMLPlantEncoder.blank)
-            step("warm-up prediction")
             let took = start.duration(to: .now)
-            Self.logger.info("loaded in \(took, privacy: .public) from \(location.rawValue, privacy: .public): \(steps.joined(separator: ", "), privacy: .public)")
-            PlantIDLoadLog.record(dir: dir, took: took, steps: steps, location: location, units: CoreMLPlantEncoder.name(units))
+            Self.logger.info("loaded in \(took, privacy: .public): \(steps.joined(separator: ", "), privacy: .public)")
+            PlantIDLoadLog.record(took: took, steps: steps, first: first)
             Self.logger.info("memory after load: \(MemoryUse.line(), privacy: .public)")
             return (scorer, encoder)
         #if DEBUG

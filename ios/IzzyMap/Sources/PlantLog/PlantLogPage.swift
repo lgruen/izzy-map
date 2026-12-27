@@ -159,7 +159,7 @@ struct PlantLogPage: View {
                 if let code = community { row("Growing in") { grownIn(plant, code) } }
                 row("Place") {
                     if plant.lat == nil {
-                        Text("Not known: the photo doesn’t say").accessibilityIdentifier("plant-log-no-place")
+                        Text("Unknown").accessibilityIdentifier("plant-log-no-place")
                     } else {
                         Text(plant.placeName.line.isEmpty ? PlantLogText.place(plant) ?? "" : plant.placeName.line)
                         if let how = PlantLogText.how(plant) { small(how.prefix(1).uppercased() + how.dropFirst()) }
@@ -208,7 +208,7 @@ struct PlantLogPage: View {
         // most mapped patches are ~100 m across: say so rather than name
         // the neighbour with confidence
         if let accuracy = plant.accuracy, accuracy > 50 {
-            small("The position is rough: it may have been a community next to this one.")
+            small("The location isn’t exact, so the plant may have been in a neighbouring community.")
         }
     }
 

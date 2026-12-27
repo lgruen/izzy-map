@@ -283,7 +283,7 @@ private struct PlantLogEmpty: View {
                 Text("No plants yet")
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(DesignColor.ink)
-                Text("Identify a plant, then tap “Keep in my plant log” under the answer. An older photo from your library works too: it keeps its date and place.")
+                Text("Identify a plant, then tap “Keep in my plant log” under the answer. You can also use older photos from your library. IzzyMap keeps their date and place.")
                     .font(.subheadline)
                     .foregroundStyle(DesignColor.secondaryInk)
                     .multilineTextAlignment(.center)

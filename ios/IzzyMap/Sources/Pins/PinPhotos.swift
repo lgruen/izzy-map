@@ -202,7 +202,7 @@ struct PinPhotos<Chip: View>: View {
                 .foregroundStyle(DesignColor.secondaryInk)
                 .frame(width: 20)
             VStack(alignment: .leading, spacing: 4) {
-                Text("IzzyMap isn’t allowed to use the camera. Turn it on in Settings — photos from the library still work.")
+                Text("IzzyMap can’t use the camera. Turn on camera access in Settings, or choose a photo from your library.")
                     .font(.subheadline)
                     .foregroundStyle(DesignColor.ink)
                     .fixedSize(horizontal: false, vertical: true)

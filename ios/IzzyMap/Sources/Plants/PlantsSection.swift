@@ -64,7 +64,7 @@ struct PlantFaces: View {
         case .failed:
             // bundled data that can't be read: the one remedy is a reinstall
             StateLine(symbol: StateSymbol.failed,
-                      text: "The plant lists couldn’t be read. Reinstalling IzzyMap restores them.")
+                      text: "The plant lists couldn’t be opened. Close IzzyMap and open it again. If that doesn’t help, tell Leo.")
                 .accessibilityIdentifier("plants-failed")
         case .empty:
             // water, rock, cleared or built land: say so in one line, so
@@ -214,17 +214,17 @@ struct PlantsSection: View {
             let sites = often.sites.map { "\($0.formatted()) site\($0 == 1 ? "" : "s")" }
             if often.isTally {
                 PlantListSection(model: model, id: "often", title: "Recorded in this community",
-                                 subtitle: Text("\(Text("Few records\(sites.map { " (\($0))" } ?? "")").fontWeight(.semibold)) — every species with an Atlas of Living Australia record inside mapped \(code), most sites first. Bars count ~100 m sites with a record."),
+                                 subtitle: Text("\(Text("Few records\(sites.map { " (\($0))" } ?? "")").fontWeight(.semibold)). All species recorded in \(code) in the Atlas of Living Australia. The bars show the number of sites (about 100 m) where each was recorded."),
                                  entries: often.entries, context: context, metric: .sites)
             } else {
                 PlantListSection(model: model, id: "often", title: "Often recorded in this community",
-                                 subtitle: Text("Species with Atlas of Living Australia records inside mapped \(code) across the state\(sites.map { " (\($0) recorded)" } ?? ""), most characteristic first: recorded in many of its sites and seldom elsewhere. Bars show that score against the top species."),
+                                 subtitle: Text("Species recorded in \(code) in the Atlas of Living Australia\(sites.map { " (\($0))" } ?? ""). Those most typical of this community come first: they’re often recorded here and rarely elsewhere."),
                                  entries: often.entries, context: context, metric: .indicator)
             }
         }
         if let near = lists.nearby, !near.entries.isEmpty {
             PlantListSection(model: model, id: "near", title: "Recorded near here",
-                             subtitle: Text("\(near.entries.count.formatted()) species, \(near.shownTotal.formatted()) site records within roughly 1–1.5 km — what people happened to record, not a full survey. Most sites first."),
+                             subtitle: Text("\(near.entries.count.formatted()) species, \(near.shownTotal.formatted()) records within about 1.5 km. This isn’t a full survey, so other species may grow here too."),
                              entries: near.entries, context: context, metric: .sites)
         } else if lists.nearby != nil {
             // a tapped spot nobody has recorded around: say it, honestly
@@ -234,7 +234,7 @@ struct PlantsSection: View {
                     .foregroundStyle(DesignColor.ink)
                     .accessibilityAddTraits(.isHeader)
                 StateLine(symbol: StateSymbol.recorded,
-                          text: "No plant records within about 1.5 km of this spot — unrecorded, not necessarily bare.")
+                          text: "There are no plant records within about 1.5 km of here.")
             }
             .accessibilityIdentifier("nearby-empty")
         }

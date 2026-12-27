@@ -92,13 +92,13 @@ struct LegendView: View {
     }
 
     private var note: String? {
-        if model.layers.overlay == .none { return "The overlay is hidden — choose one in Layers." }
+        if model.layers.overlay == .none { return "No overlay is showing. Choose one in Layers." }
         if overlay == .pre1750 {
-            return "An estimate of the vegetation before European clearing, modelled from remnants and historical records (NVIS V7.0, 1 ha cells)."
+            return "An estimate of the vegetation before European clearing, based on remaining vegetation and historical records (NVIS V7.0, 1 ha squares)."
         }
         if overlay == .geology { return "Groups run from oldest to youngest." }
         if overlay == .soils {
-            return "Grouped by each unit's main soil order (Australian Soil Classification). Codes beside one box share its colour on the map, and a few colours recur in other groups. Mapped on 11 reconnaissance sheets only."
+            return "Grouped by main soil order (Australian Soil Classification). Codes next to the same box share a colour on the map. Some colours are used in more than one group. Only 11 map sheets have soil mapping."
         }
         return nil
     }

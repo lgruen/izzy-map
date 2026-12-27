@@ -365,7 +365,7 @@ private let hobart = TimeZone(identifier: "Australia/Hobart")!
         ], to: pin.id)
         #expect(s.photoImports[pin.id] == PinStore.PhotoImport(total: 3))
         for _ in 0 ..< 200 where s.photoImports[pin.id]?.finished != true { try await Task.sleep(for: .milliseconds(25)) }
-        #expect(s.photoImports[pin.id] == PinStore.PhotoImport(total: 3, done: 2, failed: 1, reason: "Not a photo IzzyMap can read."))
+        #expect(s.photoImports[pin.id] == PinStore.PhotoImport(total: 3, done: 2, failed: 1, reason: "IzzyMap can’t open this type of photo."))
         #expect(pin.photos?.count == 2)
         #expect(s.photoCount(of: pin) == 2)
         s.dismissPhotoImport(pin.id)
@@ -378,7 +378,7 @@ private let hobart = TimeZone(identifier: "Australia/Hobart")!
         let pin = s.addPin(latitude: -42.9, longitude: 147.3, placedBy: .map)
         s.importPhotos([.file { throw PinPhotoPipeline.ImportError.notOnDevice }], to: pin.id)
         for _ in 0 ..< 200 where s.photoImports[pin.id]?.finished != true { try await Task.sleep(for: .milliseconds(25)) }
-        #expect(s.photoImports[pin.id]?.reason == "That photo isn’t on this device — it needs a connection to download.")
+        #expect(s.photoImports[pin.id]?.reason == "This photo is in iCloud. Connect to the internet to download it, then try again.")
     }
 
     /// The photo is written by a context of its own; typing not yet saved

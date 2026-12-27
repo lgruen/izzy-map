@@ -41,6 +41,7 @@ struct IzzyMapApp: App {
         // orphans). The session may thus exist before the scene's
         // background-task handler below runs — `handleEvents` copes.
         ExtrasDownloads.shared.launch { SessionTransport.shared.connect() }
+        Task.detached(priority: .utility) { PlantIDLoadLog.removeOldModelCopy() }
     }
 
     var body: some Scene {

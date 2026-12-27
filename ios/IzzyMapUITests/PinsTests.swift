@@ -385,7 +385,7 @@ final class PinsTests: XCTestCase {
         // a simulator left with location denied says that instead — either
         // way an honest notice, never a pin at a guessed spot
         // ("long‑press" with a non-breaking hyphen, U+2011)
-        let honest = NSPredicate(format: "label CONTAINS 'press the map' OR label CONTAINS 'Location access is off'")
+        let honest = NSPredicate(format: "label CONTAINS 'press the map' OR label CONTAINS 'use your location'")
         XCTAssertTrue(notice.staticTexts.containing(honest).firstMatch.exists)
         XCTAssertFalse(card(app).exists)
         // answer iOS's prompt: left up, it outlives the app and covers the

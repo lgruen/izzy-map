@@ -581,6 +581,19 @@ Storage (reordered 2026-11-04 after Leo's first real-device pass):
   the raw errors (domain, code), catalogue refreshes, and where every
   expected file resolves (`url(for:)`, size, readable); Copy Diagnostics.
 
+**Wording (Leo, 2026-12-27).** Write every message as a technical writer
+would for someone who has never heard of the app's insides:
+- Say what happened, then what to do. If nothing can be done, say what still
+  works. No codes, no raw system errors: those go to the log or Diagnostics.
+- No internals: model, chip, pack, tile, encoder, published, catalogue. Say
+  "plant identification", "the map", "this iPhone". Data sources and map
+  scales are fine where she would look for them (map keys, credits).
+- Short, whole sentences. No dash joining two of them, no wordplay
+  ("arriving", "carries on by itself"), no "not X, but Y".
+- One word per thing: download, internet connection / online, open, delete.
+- Before telling her to delete the app, say what else that deletes. Those
+  steps are written once, in Storage (`StorageModel.unusableNote`).
+
 States (copy is the design; designed end to end in M7, 2026-11-04 —
 screenshots of each in `StatesTests.testStateShots`):
 
@@ -589,7 +602,7 @@ screenshots of each in `StatesTests.testStateShots`):
   `antenna.radiowaves.left.and.right.slash`; *not on the device, one tap
   gets it* `arrow.down.circle`; *on the device* `checkmark.circle`; *didn't
   finish — the line says what to do* `exclamationmark.arrow.circlepath`.
-  One phrase too: "not on this iPhone yet — needs reception". Quiet
+  One phrase too: "needs an internet connection". Quiet
   one-liners share one view (`StateLine`: glyph, sentence, optional action).
 - **First launch.** The vector pack installs with the app; topo, relief and
   plant ID prefetch after. The map never looks broken: online, topo streams
@@ -598,14 +611,14 @@ screenshots of each in `StatesTests.testStateShots`):
   convention; statewide zooms only, to z9 — the outline is a union of
   locality areas that run out to mid-river in estuaries, a jagged line
   across the Derwent by z11, where the vegetation's own edges draw the land). One glass chip
-  at the top, **"Maps arriving · 62 %"** with an ink ring (bytes-weighted
+  at the top, **"Maps downloading · 62 %"** with an ink ring (bytes-weighted
   over the core packs that are DOWNLOADING and report progress — never
   installed, waiting, failed or unpublished ones: on 2026-11-04 "Plant ID
   arriving · 83 %" was the maps already here over maps + a model that
   wasn't on the server), opens Storage (only the model missing: on its
-  row); "Plant ID not here yet" while asked for and not started (a tap
-  asks again); a pack the App Store doesn't offer raises no chip; "Maps arrive when online" /
-  "paused by iOS" while nothing moves; "Maps didn't finish · Retry"
+  row); "Plant ID waiting to download" while asked for and not started (a tap
+  asks again); a pack the App Store doesn't offer raises no chip; "Maps will download when online" /
+  "Maps download paused" while nothing moves; "Maps didn’t download · Retry"
   retries, then opens Storage. It goes when the last core pack is in (a
   `.success` tap). No banner, no sentence about gigabytes.
 - **Welcome** (once, dismissible): one glass card that *shows* the three
@@ -618,18 +631,15 @@ screenshots of each in `StatesTests.testStateShots`):
 - **Not known yet is not missing.** Until the launch's pack lookup is done
   nothing calls a pack missing: Storage says "Checking…", Identify's first
   screen says nothing (the photo comes first anyway) and its framing step
-  "Loading the identifier…" beside the dimmed button.
+  "Getting ready…" beside the dimmed button.
 - **Loading.** Plants section: "Loading plants…" with a small spinner in the
   summary row. No skeletons.
 - **Offline.** No global banner — offline is normal. Only what needs the
-  network says so, in place, with the glyph: a plant photo plate ("Not on
-  this iPhone yet — it needs reception, or get all plant photos in
-  Storage", over the growth-form pictogram, never a broken image); "Read
-  the description" / the data sheet ("not on this iPhone yet — needs
-  reception"); a base map not downloaded ("Needs reception" on its Layers
-  tile instead of "Streams online"); plant ID's model (download glyph and
-  size, or the reception glyph while paused offline; "isn't published for
-  this version yet" + Check Again — never a Get — while the App Store
+  network says so, in place, with the glyph: a plant photo plate ("You’re offline, and this photo isn’t on your
+  iPhone yet.", over the growth-form pictogram, never a broken image); "Read
+  the description" / the data sheet ("needs an internet connection"); a base map not downloaded ("Needs internet" on its Layers
+  tile instead of "Online only"); plant ID's model (download glyph and
+  size, or the reception glyph while paused offline; "isn’t available yet" + Check Again — never a Get — while the App Store
   doesn't offer the pack).
 - **Empty.** Search: "No places match "Mt Welington". Try a street, suburb
   or peak name." A community with no plant lists: one line by group ("No

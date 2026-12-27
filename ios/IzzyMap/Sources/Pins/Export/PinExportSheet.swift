@@ -218,8 +218,8 @@ struct PinExportSheet: View {
                     .accessibilityIdentifier("export-last-doc")
                 }
                 Text(drive.isConnected
-                     ? "Google Docs: each export is a new Doc in your Drive. Signed in to Google."
-                     : "Google Docs: each export is a new Doc in your Drive. The first time, you sign in to Google; IzzyMap can then see only the files it makes.")
+                     ? "Each export creates a new Google Doc in your Drive. You’re signed in to Google."
+                     : "Each export creates a new Google Doc in your Drive. You’ll sign in to Google the first time. IzzyMap can only see the files it creates.")
                     .foregroundStyle(DesignColor.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
                 if drive.isConnected {
@@ -235,7 +235,7 @@ struct PinExportSheet: View {
                 }
             }
         } else if drive == nil, !model.isWorking {
-            Text("A Word document: it opens in Pages, Word and Google Docs.")
+            Text("This is a Word document. You can open it in Pages, Word or Google Docs.")
                 .foregroundStyle(DesignColor.secondaryInk)
         }
     }

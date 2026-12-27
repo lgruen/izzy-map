@@ -30,8 +30,8 @@ final class PlantIDSession {
     private(set) var labels: [PlantIDLabel] = []
     /// The model is being loaded (the first Identify waits for it).
     private(set) var preparing = false
-    /// No load of the installed model has completed on this device yet
-    /// (a new install or update: Core ML compiles it for this device first).
+    /// The system hasn't prepared the installed model for this device yet
+    /// (a new model, or iOS was updated): that comes first.
     private(set) var firstLoad = false
     private(set) var prepareFailed: String?
     /// A photo that couldn't be read.
@@ -80,24 +80,27 @@ final class PlantIDSession {
 
     // MARK: Model
 
-    /// Where the identifier comes from now (nil: the `plantid` pack isn't on
-    /// this device yet).
+    /// Where the identifier comes from now (nil: its packs aren't on this
+    /// device yet, or its chip has none).
     static func source(packs: PackStore) -> PlantIDSource? {
         #if DEBUG
         let defaults = UserDefaults.standard
         if let fake = defaults.string(forKey: "plantIDFake"), !fake.isEmpty { return .fake(fake) }
         if let dir = defaults.string(forKey: "plantIDDir"), !dir.isEmpty {
-            return .files(URL(filePath: dir, directoryHint: .isDirectory))
+            let tables = URL(filePath: dir, directoryHint: .isDirectory)
+            // `<data>/packs/stage-plantid/plantid`
+            return .files(tables, encoder: EncoderFiles.staged(in: tables.appending(path: "../../..").standardizedFileURL))
         }
         // a developer run with `-dataDir`: the pack as build_packs.py staged it
         if case let .debugDirectory(data) = packs.mode {
             let staged = PlantIDFiles.staged(in: data)
             if FileManager.default.fileExists(atPath: staged.appending(path: PlantIDFiles.head).path(percentEncoded: false)) {
-                return .files(staged)
+                return .files(staged, encoder: EncoderFiles.staged(in: data))
             }
         }
         #endif
-        return packs.plantIDDirectory.map(PlantIDSource.files)
+        guard let tables = packs.plantIDDirectory, let encoder = packs.encoderDirectory else { return nil }
+        return .files(tables, encoder: encoder)
     }
 
     /// The model's source became known (or changed): start loading it in the
@@ -115,9 +118,9 @@ final class PlantIDSession {
         prepareFailed = nil
         preparing = true
         firstLoad = false
-        if case let .files(dir) = source {
+        if case let .files(_, encoder) = source {
             Task {
-                let first = await Task.detached(priority: .userInitiated) { PlantIDLoadLog.isFirstLoad(dir) }.value
+                let first = await Task.detached(priority: .userInitiated) { PlantIDLoadLog.isFirstLoad(encoder) }.value
                 guard self.engine === engine, preparing else { return }
                 firstLoad = first
             }
@@ -139,7 +142,7 @@ final class PlantIDSession {
 
     var hasModel: Bool { engine != nil }
 
-    /// Identify closed: the encoder is released (reloading is ~0.3 s; the
+    /// Identify closed: the encoder is released (reloading is quick; the
     /// map gets its memory back).
     func close() {
         placeTask?.cancel()
@@ -240,7 +243,7 @@ final class PlantIDSession {
                 let r = try await engine.identify(pixels, location: point)
                 let labels = try await engine.labels()
                 var id: String?
-                if case let .files(dir) = engine.source {
+                if case let .files(dir, _) = engine.source {
                     id = await Task.detached(priority: .userInitiated) { PlantIDModelIdentity.load(dir)?.id }.value
                 }
                 guard !Task.isCancelled else { return }
@@ -271,7 +274,7 @@ final class PlantIDSession {
     }
 
     /// A camera shot is held as its encoded file, not as a decoded image
-    /// (tens of MB beside the ~1.1 GB encoder), as soon as that is ready.
+    /// (tens of MB beside the encoder), as soon as that is ready.
     private func encodeCapture(_ photo: PlantIDPhoto) {
         guard case let .camera(image, metadata, date, fix)? = photo.source else { return }
         let display = photo.display
