@@ -25,6 +25,16 @@ struct StorageTests {
         #expect(PackRowStatus.of(.unpublished, pack: .plantid, canFetch: true) == .unpublished)
         #expect(!PackRowStatus.unpublished.offersGet)
         #expect(PackRowStatus.of(.failed("x"), pack: .tasmap, canFetch: true) == .failed)
+        // downloaded, not open yet: neither "100 %" nor "didn't download"
+        for f in [0.995, 1] {
+            let done = PackRowStatus.of(.downloading(f), pack: .tasmap, canFetch: true)
+            #expect(done == .finishing && done.isBusy && done.progress == nil)
+            #expect(done.text(bytes: 1_000_000_000, device: "iPhone") == "Downloaded, getting ready · 1.00\u{00A0}GB")
+        }
+        #expect(PackRowStatus.of(.downloading(0.99), pack: .tasmap, canFetch: true) == .downloading(0.99))
+        let unreadable = PackRowStatus.of(.failed(PackStore.unreadable), pack: .tasmap, canFetch: true)
+        #expect(unreadable == .unreadable && !unreadable.offersGet)
+        #expect(unreadable.text(bytes: 1_000_000_000, device: "iPhone") == "Can’t be opened yet · 1.00\u{00A0}GB")
         // a developer folder can't fetch anything
         #expect(PackRowStatus.of(.notInstalled, pack: .aerial, canFetch: false) == .unavailable)
         #expect(PackRowStatus.of(.failed("x"), pack: .aerial, canFetch: false) == .unavailable)

@@ -20,7 +20,7 @@ struct PackQueueTests {
         unreadableRechecks: [.milliseconds(40)], freeReattaches: 2,
         staleAfter: .milliseconds(60), pausedStaleAfter: .milliseconds(120), pollInterval: .milliseconds(10),
         heartbeat: .seconds(30), abandonGrace: .seconds(1), removalTimeout: .seconds(2),
-        offlineRecheck: .milliseconds(10))
+        offlineRecheck: .milliseconds(10), catalogueTimeout: .milliseconds(50))
 
     /// A short grace period, for the abandon paths.
     static var quickAbandon: PackStore.Tuning {
@@ -596,6 +596,56 @@ struct PackQueueTests {
         store.simulateConnectivity(true)
         #expect(await eventually { store.state(.encoderH17p).isInstalled })
         #expect(system.requests == ["encoder-h17p"])
+    }
+
+    /// After an app update the device's catalogue predates the encoder packs
+    /// and Apple's answer to "anything new?" can take long: the encoder is
+    /// asked for as soon as the catalogue has it, whatever that call does.
+    @Test func theEncoderDoesNotWaitForAnUnansweredCatalogueRequest() async {
+        let system = FakePackSystem(installed: [.vector, .topo, .relief, .plantid, .refphotos], unpublished: [.encoderH17p], seconds: 0.02)
+        system.hangCatalogue()
+        defer { system.answerCatalogue() }
+        let store = await PackStore.testing(system: system, defaults: defaults(), tuning: Self.tuning, autoFetchCore: true, boots: false)
+        defer { store.shutdown() }
+        let boot = Task { await store.bootForTesting() }
+        defer { boot.cancel() }
+        #expect(await eventually { store.state(.encoderH17p) == .unpublished })
+        #expect(system.requests.isEmpty)
+        system.publish(.encoderH17p)
+        // Storage is open: it looks again and again
+        #expect(await eventually {
+            Task { await store.resync() }
+            return store.state(.encoderH17p).isInstalled
+        })
+        #expect(system.requests == ["encoder-h17p"])
+    }
+
+    /// Nobody looks again: the late answer itself brings the request.
+    @Test func aLateCatalogueAnswerBringsTheEncoder() async {
+        let system = FakePackSystem(installed: [.vector, .topo, .relief, .plantid, .refphotos], unpublished: [.encoderH17p], seconds: 0.02)
+        system.hangCatalogue()
+        let store = await PackStore.testing(system: system, defaults: defaults(), tuning: Self.tuning, autoFetchCore: true)
+        defer { store.shutdown() }
+        #expect(store.state(.encoderH17p) == .unpublished && system.requests.isEmpty)
+        system.publish(.encoderH17p)
+        system.answerCatalogue()
+        #expect(await eventually { store.state(.encoderH17p).isInstalled })
+        #expect(system.requests == ["encoder-h17p"])
+    }
+
+    /// A pack the device's catalogue already lists never waits for that call.
+    @Test func aKnownCorePackDoesNotWaitForTheCatalogue() async {
+        var tuning = Self.tuning
+        tuning.catalogueTimeout = .seconds(60)
+        let system = FakePackSystem(installed: [.vector, .topo, .plantid, .refphotos], unpublished: [.encoderH17p], seconds: 0.02)
+        system.hangCatalogue()
+        defer { system.answerCatalogue() }
+        let store = await PackStore.testing(system: system, defaults: defaults(), tuning: tuning, autoFetchCore: true, boots: false)
+        defer { store.shutdown() }
+        let boot = Task { await store.bootForTesting() }
+        defer { boot.cancel() }
+        #expect(await eventually { store.state(.relief).isInstalled })
+        #expect(system.requests == ["relief"])
     }
 
     // MARK: Continued processing

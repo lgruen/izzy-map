@@ -17,6 +17,12 @@ nonisolated struct CoreArrival: Equatable, Sendable {
         /// 2026-11-04 "Plant ID arriving · 83 %" was the maps already here
         /// over maps + a model that wasn't downloading at all.
         case arriving(Double?)
+        /// Downloaded, being made ready to open: never "100 %".
+        case finishing
+        /// All here, and iOS is preparing plant ID for its first use.
+        case preparing
+        /// Downloaded, but the files don't open for now; a tap looks again.
+        case unreadable
         /// Asked for, not started: nothing reports progress yet.
         case queued
         /// Nothing moving: no connection (`offline`), or iOS paused it.
@@ -45,24 +51,32 @@ nonisolated struct CoreArrival: Equatable, Sendable {
     /// published yet — that can't arrive), the packs aren't known yet, or
     /// nothing can fetch them (a developer folder).
     static func of(states: [Pack: PackState], sizes: [Pack: Int] = PackSizes.nominal,
-                   resolved: Bool, canFetch: Bool, online: Bool, unusable: Set<Pack> = []) -> CoreArrival? {
+                   resolved: Bool, canFetch: Bool, online: Bool, unusable: Set<Pack> = [],
+                   preparing: Bool = false) -> CoreArrival? {
         guard resolved, canFetch else { return nil }
         let missing = core.filter {
             let state = states[$0] ?? .notInstalled
             return !state.isInstalled && state != .unpublished
         }
-        guard !missing.isEmpty else { return nil }
-        var done = 0.0, total = 0.0, moving = false, measured = false, failed = false
+        guard !missing.isEmpty else {
+            return preparing ? CoreArrival(phase: .preparing, missing: [Pack.encoder ?? .plantid]) : nil
+        }
+        var done = 0.0, total = 0.0, moving = false, measured = false, failed = false, unreadable = false, finishing = true
         let broken = missing.contains { unusable.contains($0) }
         for pack in missing {
             let bytes = Double(max(1, sizes[pack] ?? 1))
-            switch states[pack] ?? .notInstalled {
+            let state = states[pack] ?? .notInstalled
+            switch state {
             case let .downloading(f?):
+                if !state.isFinishing { finishing = false }
                 moving = true
                 measured = true
                 total += bytes
                 done += bytes * min(max(f, 0), 1)
-            case .downloading(nil): moving = true
+            case .downloading(nil):
+                moving = true
+                finishing = false
+            case .failed where state.isUnreadable: unreadable = true
             case .failed: failed = true
             default: break
             }
@@ -70,10 +84,14 @@ nonisolated struct CoreArrival: Equatable, Sendable {
         let phase: Phase
         if broken, !moving {
             phase = .unusable
+        } else if moving, finishing {
+            phase = .finishing
         } else if moving {
             phase = .arriving(measured && total > 0 ? done / total : nil)
         } else if failed {
             phase = .failed
+        } else if unreadable {
+            phase = .unreadable
         } else if !online {
             phase = .waiting(offline: true)
         } else if missing.contains(where: { states[$0] == .paused }) {
@@ -94,6 +112,9 @@ nonisolated struct CoreArrival: Equatable, Sendable {
         switch phase {
         case let .arriving(f?) where f >= 0.01: "\(noun) downloading · \(StorageText.percent(f))"
         case .arriving: "\(noun) downloading"
+        case .finishing: "\(noun) downloaded, getting ready"
+        case .preparing: "\(noun) is getting ready"
+        case .unreadable: "\(noun) can’t be opened yet · Try Again"
         case .queued: "\(noun) waiting to download"
         case .waiting(offline: true): "\(noun) will download when online"
         case .waiting(offline: false): "\(noun) download paused"
@@ -108,6 +129,9 @@ nonisolated struct CoreArrival: Equatable, Sendable {
         let what = list.prefix(1).uppercased() + list.dropFirst()
         switch phase {
         case let .arriving(f): return "\(what) downloading" + (f.map { ", \(StorageText.percentValue($0)) percent" } ?? "")
+        case .finishing: return "\(what) downloaded, getting ready"
+        case .preparing: return "\(what): getting ready"
+        case .unreadable: return "\(what) can’t be opened yet"
         case .queued: return "\(what) waiting to download"
         case .waiting(offline: true): return "\(what) will download when you’re online"
         case .waiting(offline: false): return "\(what): download paused. It resumes automatically"
@@ -169,10 +193,11 @@ struct MapsArrivingChip: View {
     @ViewBuilder private var glyph: some View {
         switch arrival.phase {
         case let .arriving(f): ProgressRing(fraction: f, lineWidth: 2.5)
+        case .finishing, .preparing: ProgressRing(fraction: nil, lineWidth: 2.5)
         case .queued: Image(systemName: StateSymbol.get).font(.footnote.weight(.semibold))
         case .waiting(offline: true): Image(systemName: StateSymbol.offline).font(.footnote.weight(.semibold))
         case .waiting(offline: false): Image(systemName: "pause.circle").font(.footnote.weight(.semibold))
-        case .failed, .unusable: Image(systemName: StateSymbol.failed).font(.footnote.weight(.semibold))
+        case .failed, .unreadable, .unusable: Image(systemName: StateSymbol.failed).font(.footnote.weight(.semibold))
         }
     }
 }
@@ -200,7 +225,8 @@ struct MapStatusStack: View {
 
     private var arrival: CoreArrival? {
         CoreArrival.of(states: packs.states, resolved: packs.isResolved, canFetch: packs.canFetch,
-                       online: Connectivity.shared.online, unusable: Set(packs.unusable.keys))
+                       online: Connectivity.shared.online, unusable: Set(packs.unusable.keys),
+                       preparing: PlantIDPreparation.shared.isRunning)
     }
 
     private var welcome: Bool { model.showsWelcome && !showsModeBar }
@@ -252,8 +278,9 @@ struct MapStatusStack: View {
     }
 
     private func open(_ arrival: CoreArrival) {
+        for pack in arrival.missing where packs.state(pack).isUnreadable { packs.openAgain(pack) }
         if arrival.phase == .failed || arrival.phase == .queued {
-            for pack in arrival.missing where packs.state(pack) != .installed && packs.unusable[pack] == nil { packs.fetch(pack) }
+            for pack in arrival.missing where !packs.state(pack).isInstalled && !packs.state(pack).isUnreadable && packs.unusable[pack] == nil { packs.fetch(pack) }
         }
         // plant ID alone: Storage opens on its row, highlighted
         model.openStorage(at: arrival.noun == "Plant ID" ? StorageTarget.row(arrival.missing[0]) : StorageTarget.core)

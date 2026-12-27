@@ -97,6 +97,9 @@ final class StorageModel {
                 if let size = PackSizes.folder(folder) { bytes[pack] = size }
             }
         }
+        // copied for want of a better way (`PackFiles`): there twice. A clone
+        // shares its blocks with the system's file, so it counts once.
+        for (pack, access) in packs.lastFound?.access ?? [:] where access.route == .copy { bytes[pack]? *= 2 }
         packBytes = bytes
     }
 
@@ -116,7 +119,9 @@ final class StorageModel {
     }
 
     func status(_ pack: Pack) -> PackRowStatus {
-        PackRowStatus.of(packs.state(pack), pack: pack, canFetch: packs.canFetch, resolved: packs.isResolved,
+        // its one-time preparation (`PlantIDPreparation`)
+        if pack.isEncoder, packs.state(pack).isInstalled, PlantIDPreparation.shared.isRunning { return .finishing }
+        return PackRowStatus.of(packs.state(pack), pack: pack, canFetch: packs.canFetch, resolved: packs.isResolved,
                          update: packs.updates[pack], online: Connectivity.shared.online,
                          queued: packs.queuePosition(pack), unusable: packs.unusable[pack])
     }
@@ -133,8 +138,13 @@ final class StorageModel {
         if bad.values.contains(.blocked) {
             return "Some downloads can’t be opened. To fix this, " + reinstall
         }
-        if bad.keys.contains(where: { $0.policy != .onDemand }) {
+        let incomplete = bad.filter { if case .incomplete = $0.value { true } else { false } }
+        if incomplete.keys.contains(where: { $0.policy != .onDemand }) {
             return "Some downloads are incomplete. To fix this, " + reinstall
+        }
+        let short = bad.values.compactMap { if case let .noSpace(bytes) = $0 { bytes } else { nil } }.max()
+        if incomplete.isEmpty, let short {
+            return "Some downloads need more free space before they can be opened. Free up at least \(StorageText.about(Int(short))) on this \(DeviceNoun.current), then open IzzyMap again."
         }
         return "One of your extra maps didn’t download correctly. Remove it, then download it again."
     }
@@ -162,6 +172,6 @@ final class StorageModel {
     /// order (seasons newest first: "Get all" queues them so).
     func missing(_ section: Pack.StorageSection) -> [Pack] {
         // an unusable pack is here; getting it again is no tap away
-        section.packs.filter { !packs.state($0).isInstalled && packs.unusable[$0] == nil }
+        section.packs.filter { !packs.state($0).isInstalled && !packs.state($0).isUnreadable && packs.unusable[$0] == nil }
     }
 }

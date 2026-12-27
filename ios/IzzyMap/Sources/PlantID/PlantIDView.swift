@@ -66,7 +66,7 @@ struct PlantIDView: View {
             PlantIDRefPhotos.shared.use(packs: packs)
         }
         .onChange(of: source) { _, new in session.use(new) }
-        .onChange(of: packs.state(.refphotos)) { _, _ in PlantIDRefPhotos.shared.use(packs: packs) }
+        .onChange(of: packs.refPhotos) { _, _ in PlantIDRefPhotos.shared.use(packs: packs) }
         // not while the camera covers Identify: that is still Identify
         .onDisappear { if !session.cameraOpen { session.close() } }
         // DESIGN.md "Haptics": success only for a species; a genus gets a
@@ -270,6 +270,9 @@ struct PlantIDCapture: View {
                 if presence == .missing {
                     PlantIDModelStatus(packs: packs)
                         .frame(maxWidth: 420)
+                } else if presence == .here, PlantIDGettingReady.shows(session) {
+                    PlantIDGettingReady()
+                        .frame(maxWidth: 420)
                 }
                 if let log { RecentPlants(store: log, open: openLogged, seeAll: openLog) }
                 Button(action: showCredits) {
@@ -403,6 +406,27 @@ struct PlantIDUnsupported: View {
     }
 }
 
+/// The one-time preparation after a download (or an iOS update): why the
+/// first answer takes longer. The photo can be taken meanwhile.
+struct PlantIDGettingReady: View {
+    static func shows(_ session: PlantIDSession) -> Bool {
+        PlantIDPreparation.shared.isRunning || (session.preparing && session.firstLoad)
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text("Plant identification is getting ready. This is only needed after a download or an update. You can take or choose a photo now.")
+                .font(.footnote)
+                .foregroundStyle(DesignColor.secondaryInk)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("plant-id-getting-ready")
+    }
+}
+
 /// "The model isn't here yet" with a one-tap Get (the packs come with the
 /// install, so this mostly shows their progress). Two packs, one message:
 /// about the one that needs something, else the one still coming.
@@ -413,14 +437,17 @@ struct PlantIDModelStatus: View {
 
     private var pack: Pack {
         func first(_ of: (Pack) -> Bool) -> Pack? { missing.first(where: of) }
-        return first { packs.unusable[$0] != nil } ?? first { if case .failed = packs.state($0) { true } else { false } }
+        return first { packs.unusable[$0] != nil }
+            ?? first { if case .failed = packs.state($0) { !packs.state($0).isUnreadable } else { false } }
+            ?? first { packs.state($0).isUnreadable }
             ?? first { packs.state($0) == .unpublished } ?? first { packs.state($0) == .paused }
-            ?? first { if case .downloading = packs.state($0) { true } else { false } } ?? missing.first ?? .plantid
+            ?? first { if case .downloading = packs.state($0) { !packs.state($0).isFinishing } else { false } }
+            ?? first { packs.state($0).isFinishing } ?? missing.first ?? .plantid
     }
 
     /// A tap also moves one that waits behind the maps to the front.
     private func getMissing() {
-        for p in missing.reversed() { if packs.queuePosition(p) != nil { packs.resume(p) } else { packs.fetch(p) } }
+        for p in missing.reversed() where !packs.state(p).isUnreadable && !packs.state(p).isFinishing { if packs.queuePosition(p) != nil { packs.resume(p) } else { packs.fetch(p) } }
     }
 
     private var waitsForMaps: Bool { packs.queuePosition(pack) != nil }
@@ -443,13 +470,20 @@ struct PlantIDModelStatus: View {
                 .fixedSize(horizontal: false, vertical: true)
             switch state {
             case let .downloading(f):
-                if let f {
+                if let f, !state.isFinishing {
                     ProgressView(value: f)
                         .tint(DesignColor.ink)
                         .accessibilityLabel("Downloading, \(Int(f * 100)) percent")
                 } else {
                     ProgressView().tint(DesignColor.ink)
                 }
+            case .failed where state.isUnreadable && unusable == nil:
+                Button("Try Again") {
+                    for p in missing where packs.state(p).isUnreadable { packs.openAgain(p) }
+                }
+                .buttonStyle(.bordered)
+                .tint(DesignColor.ink)
+                .accessibilityIdentifier("plant-id-open-again")
             case .notInstalled, .failed:
                 // an unusable pack: no request can help (the detail says the fix)
                 if packs.canFetch, unusable == nil {
@@ -488,7 +522,7 @@ struct PlantIDModelStatus: View {
     }
 
     private var getTitle: String {
-        let bytes = missing.reduce(0) { $0 + (packs.downloadSizes[$1] ?? PackSizes.nominal[$1] ?? 0) }
+        let bytes = missing.filter { !packs.state($0).isUnreadable && !packs.state($0).isFinishing }.reduce(0) { $0 + (packs.downloadSizes[$1] ?? PackSizes.nominal[$1] ?? 0) }
         return bytes > 0 ? "Download · \(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))" : "Download"
     }
 
@@ -512,8 +546,11 @@ struct PlantIDModelStatus: View {
         switch unusable {
         case .incomplete?: return "Plant identification didn’t download correctly"
         case .blocked?: return "Plant identification can’t be opened"
+        case .noSpace?: return "Plant identification needs more free space"
         case nil: break
         }
+        if s.isFinishing { return "Getting plant identification ready…" }
+        if s.isUnreadable { return "Plant identification can’t be opened yet" }
         if updating {
             if case let .downloading(f?) = s { return "Updating plant identification · \(StorageText.percent(f))" }
             return "Updating plant identification…"
@@ -532,6 +569,12 @@ struct PlantIDModelStatus: View {
     private func detail(_ s: PackState) -> String {
         if unusable != nil {
             return "Go to Layers, then Offline maps & storage, to see how to fix it."
+        }
+        if s.isFinishing {
+            return "The download has finished. You can take or choose a photo now, and identify it when it’s ready."
+        }
+        if s.isUnreadable {
+            return "The download has finished, but it isn’t ready to open. Wait a moment, then try again."
         }
         if updating, s != .paused {
             return "You can take or choose a photo now, and identify it when the update has finished."

@@ -68,6 +68,9 @@ struct TileDownloadBadge: View {
                     ProgressRing(fraction: f, lineWidth: 2.5, color: .black)
                         .padding(3)
                     if canGet { Image(systemName: "arrow.down").font(.system(size: 8, weight: .bold)) }
+                case .finishing:
+                    ProgressRing(fraction: nil, lineWidth: 2.5, color: .black).padding(3)
+                    if canGet { Image(systemName: "arrow.down").font(.system(size: 8, weight: .bold)) }
                 case .paused, .queued:
                     ProgressRing(fraction: 0, lineWidth: 2.5, color: .black).padding(3)
                     if canGet { Image(systemName: "arrow.down").font(.system(size: 8, weight: .bold)) }

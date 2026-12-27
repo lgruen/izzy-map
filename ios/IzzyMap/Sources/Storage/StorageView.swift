@@ -259,7 +259,7 @@ struct StorageView: View {
         return PackRow(pack: pack, status: storage.status(pack), bytes: storage.bytes(pack),
                        canRemove: packs.canFetch, thumbnail: { thumbnail(pack) },
                        get: { spaceRequest = packs.get([pack], title: pack.storageTitle) },
-                       resume: { packs.resume(pack) },
+                       resume: { packs.resume(pack) }, openAgain: { packs.openAgain(pack) },
                        remove: { removal = storage.status(pack).isBusy ? .stop(pack) : .pack(pack) })
             .background {
                 Rectangle().fill(DesignColor.ink.opacity(highlighted == id ? 0.1 : 0))
@@ -582,6 +582,7 @@ private struct PackRow<Thumb: View>: View {
     @ViewBuilder let thumbnail: () -> Thumb
     let get: () -> Void
     let resume: () -> Void
+    let openAgain: () -> Void
     let remove: () -> Void
 
     /// A download under way that Stop can end (swipe, VoiceOver action).
@@ -608,7 +609,7 @@ private struct PackRow<Thumb: View>: View {
                                    identifier: "pack-\(pack.rawValue)-status")
                     }
                     Spacer(minLength: 0)
-                    PackControl(pack: pack, status: status, canRemove: canRemove, get: get, resume: resume, remove: remove)
+                    PackControl(pack: pack, status: status, canRemove: canRemove, get: get, resume: resume, openAgain: openAgain, remove: remove)
                 }
                 if let fraction = status.progress {
                     RowProgress(fraction: fraction, identifier: "pack-\(pack.rawValue)-progress")
@@ -635,7 +636,7 @@ private struct PackRow<Thumb: View>: View {
     }
 }
 
-/// The row's single control — only real controls live here (Get, Retry,
+/// The row's single control — only real controls live here (Get, Retry, Try Again,
 /// Stop, Resume, remove); states are words and glyphs in the status line.
 private struct PackControl: View {
     let pack: Pack
@@ -644,6 +645,7 @@ private struct PackControl: View {
     let canRemove: Bool
     let get: () -> Void
     let resume: () -> Void
+    let openAgain: () -> Void
     let remove: () -> Void
 
     var body: some View {
@@ -656,7 +658,11 @@ private struct PackControl: View {
             GetButton(title: "Retry", action: get)
                 .accessibilityLabel("Try \(pack.storageTitle) again")
                 .accessibilityIdentifier("pack-\(pack.rawValue)-get")
-        case .downloading where pack.isRemovable && canRemove:
+        case .unreadable:
+            GetButton(title: "Try Again", action: openAgain)
+                .accessibilityLabel("Try opening \(pack.storageTitle) again")
+                .accessibilityIdentifier("pack-\(pack.rawValue)-open")
+        case .downloading where pack.isRemovable && canRemove, .finishing where pack.isRemovable && canRemove:
             GetButton(title: "Stop", action: remove)
                 .accessibilityLabel("Stop downloading \(pack.storageTitle)")
                 .accessibilityIdentifier("pack-\(pack.rawValue)-stop")
@@ -683,7 +689,7 @@ private struct PackControl: View {
             .hoverEffect(.highlight)
             .accessibilityLabel("Remove \(pack.storageTitle)")
             .accessibilityIdentifier("pack-\(pack.rawValue)-remove")
-        case .checking, .downloading, .queued, .updating, .onDevice, .unavailable, .unpublished, .unusable:
+        case .checking, .downloading, .finishing, .queued, .updating, .onDevice, .unavailable, .unpublished, .unusable:
             EmptyView()
         }
     }

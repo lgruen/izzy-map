@@ -195,8 +195,8 @@ struct RefPhotoPlate: View {
         }
         .frame(width: width, height: width * 3 / 4)
         .clipped()
-        .task(id: PhotoRequestKey(url: photo.url, revision: PlantIDRefPhotos.shared.revision)) {
-            let key = PhotoRequestKey(url: photo.url, revision: PlantIDRefPhotos.shared.revision)
+        .task(id: PhotoRequestKey(file: photo.file, revision: PlantIDRefPhotos.shared.revision)) {
+            let key = PhotoRequestKey(file: photo.file, revision: PlantIDRefPhotos.shared.revision)
             if image != nil, loaded == key { return }
             image = nil
             failed = false
@@ -212,6 +212,6 @@ struct RefPhotoPlate: View {
 }
 
 private struct PhotoRequestKey: Equatable {
-    let url: URL
+    let file: String
     let revision: Int
 }

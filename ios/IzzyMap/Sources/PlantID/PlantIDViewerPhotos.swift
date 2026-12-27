@@ -13,7 +13,7 @@ extension ViewerPhoto {
 
     static func reference(_ ref: PlantIDRefPhoto, name: String) -> ViewerPhoto {
         ViewerPhoto(
-            id: ref.url.absoluteString,
+            id: ref.file,
             caption: ([name, ref.caption, ref.attribution] as [String?]).compactMap { $0 }.joined(separator: " · "),
             quick: { nil },
             load: { await PlantIDRefPhotos.image(ref, pixels: $0) }

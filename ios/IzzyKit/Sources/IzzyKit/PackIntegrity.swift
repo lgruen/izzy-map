@@ -130,8 +130,19 @@ public enum PackIntegrity {
 
     /// What an encoder's manifest records per file (empty: unreadable).
     public static func encoderFiles(_ manifest: URL) -> [String: (bytes: Int64?, sha256: String?)] {
-        let json = (try? Data(contentsOf: manifest)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        (try? Data(contentsOf: manifest)).map(encoderFiles) ?? [:]
+    }
+
+    public static func encoderFiles(_ manifest: Data) -> [String: (bytes: Int64?, sha256: String?)] {
+        let json = try? JSONSerialization.jsonObject(with: manifest) as? [String: Any]
         return entries((json?["encoder"] as? [String: Any])?["files"])
+    }
+
+    /// A path a manifest lists stays inside its folder: relative, no "..",
+    /// "." or empty part (the app creates files at these paths).
+    public static func isInside(_ path: String) -> Bool {
+        !path.isEmpty && !path.contains("\0")
+            && path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
     }
 
     private static func entries(_ files: Any?) -> [String: (bytes: Int64?, sha256: String?)] {
@@ -198,25 +209,28 @@ public enum PackIntegrity {
 
     /// `index.json` parses, and a sample of the photos it lists (evenly
     /// spread, `sample` of them) is at the recorded `bytes` where present.
-    /// A photo NOT found beside the index is no verdict: on iOS 27
-    /// `url(for:)` stages a pack's files into the shared
-    /// `Staging/Unlocalized/` folder one requested path at a time, so the
-    /// folder holding index.json lists only what was staged so far — a
-    /// "missing" photo there removed a complete refphotos pack (device,
-    /// 2026-11-08). Only a photo shorter than recorded is evidence.
+    /// A photo that isn't found or can't be read is no verdict: iOS hands a
+    /// pack's files out one requested path at a time, and a "missing" photo
+    /// once removed a complete refphotos pack (device, 2026-11-08). Only a
+    /// photo shorter than recorded is evidence.
     public static func refPhotos(_ dir: URL, prefix: String = "refphotos/", sample: Int = 64) -> Report {
-        let indexURL = dir.appending(path: "index.json")
+        refPhotos(prefix: prefix, sample: sample, size: { size(dir.appending(path: $0)) }, read: { name in
+            let url = dir.appending(path: name)
+            return size(url).flatMap { read(url, offset: 0, count: Int(clamping: $0)) }
+        })
+    }
+
+    /// The same for photos that aren't in a folder the app can look into:
+    /// `size` and `read` get a file's name in the pack's folder.
+    public static func refPhotos(prefix: String, sample: Int = 64, size: (String) -> Result<Int64, FileCheck.Verdict>,
+                                 read: (String) -> Result<Data, FileCheck.Verdict>) -> Report {
         var out: [FileCheck] = []
-        let have: Int64
-        switch size(indexURL) {
-        case let .success(s): have = s
+        let data: Data
+        switch read("index.json") {
+        case let .success(d): data = d
         case let .failure(f): return Report(files: [FileCheck(path: prefix + "index.json", have: nil, need: nil, verdict: f)])
         }
-        let data: Data
-        switch read(indexURL, offset: 0, count: Int(clamping: have)) {
-        case let .success(d): data = d
-        case let .failure(f): return Report(files: [FileCheck(path: prefix + "index.json", have: have, need: nil, verdict: f)])
-        }
+        let have = Int64(data.count)
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let photos = json["photos"] as? [String: Any]
         else {
@@ -232,12 +246,12 @@ public enum PackIntegrity {
         for key in picked {
             guard let entry = photos[key] as? [String: Any], let file = entry["file"] as? String, !file.isEmpty else { continue }
             let need = (entry["bytes"] as? NSNumber)?.int64Value
-            switch size(dir.appending(path: file)) {
+            switch size(file) {
             case let .success(s):
                 let verdict: FileCheck.Verdict = need.map { s == $0 ? .ok : s < $0 ? .truncated : .malformed("larger than recorded") } ?? (s > 0 ? .ok : .truncated)
                 out.append(FileCheck(path: prefix + file, have: s, need: need, verdict: verdict))
             case .failure(.missing):
-                out.append(FileCheck(path: prefix + file, have: nil, need: need, verdict: .unreadable("not staged beside index.json")))
+                out.append(FileCheck(path: prefix + file, have: nil, need: need, verdict: .unreadable("not found")))
             case let .failure(f):
                 out.append(FileCheck(path: prefix + file, have: nil, need: need, verdict: f))
             }

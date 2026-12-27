@@ -20,8 +20,7 @@ nonisolated enum PackVerification {
             let manifest = dir.appending(path: EncoderFiles.manifest), asset = EncoderFiles.asset(in: dir)
             return [manifest] + PackIntegrity.encoderFiles(manifest).keys.sorted().map { asset.appending(path: $0) }
         case .refphotos:
-            guard let dir = found.folders[.refphotos] else { return nil }
-            return [dir.appending(path: RefPhotoFiles.index)]
+            return nil   // read through the system: `signature` and `check` ask the source
         default:
             let urls = pack.archives.compactMap { found.location.url(for: $0) }
             return urls.count == pack.archives.count && !urls.isEmpty ? urls : nil
@@ -30,7 +29,8 @@ nonisolated enum PackVerification {
 
     /// The cache key: every input's path, size and date.
     static func signature(_ pack: Pack, in found: PackResolution) -> String? {
-        inputs(pack, in: found).map { "\(pack.rawValue)|" + PackIntegrity.signature($0) }
+        if pack == .refphotos { return found.refPhotos.map { "\(pack.rawValue)|\($0.id)" } }
+        return inputs(pack, in: found).map { "\(pack.rawValue)|" + PackIntegrity.signature($0) }
     }
 
     /// The full check (synchronous file I/O: off the main thread).
@@ -42,8 +42,7 @@ nonisolated enum PackVerification {
         case .encoderH17p, .encoderH18p, .encoderH19p:
             return found.folders[pack].map(encoder)
         case .refphotos:
-            guard let dir = found.folders[.refphotos] else { return nil }
-            return PackIntegrity.refPhotos(dir, prefix: RefPhotoFiles.folder + "/")
+            return found.refPhotos?.check()
         default:
             let pairs = pack.archives.compactMap { a in found.location.url(for: a).map { (a, $0) } }
             guard pairs.count == pack.archives.count, !pairs.isEmpty else { return nil }

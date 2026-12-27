@@ -1,11 +1,8 @@
-import BackgroundAssets
 import Foundation
-import Synchronization
 import ImageIO
 import IzzyKit
 import os
 import SwiftUI
-import System
 
 /// The `refphotos` pack's index.json (pipeline/plantid/build_refphotos_v2.py):
 /// one photo per class, keyed by name, with the class index `u` (= the
@@ -30,10 +27,12 @@ nonisolated struct PlantIDRefIndex: Decodable, Sendable {
     var photos: [String: Photo]
 }
 
-/// One reference photo: where it is, the credit to show with it (complete:
+/// One reference photo: its file and where to read it, the credit to show with it (complete:
 /// author, licence, source) and what it shows when it isn't a field photo.
 nonisolated struct PlantIDRefPhoto: Sendable, Equatable {
-    let url: URL
+    /// Its name in the pack's folder ("p1.avif").
+    let file: String
+    let source: RefPhotoSource
     let attribution: String
     var caption: String?
     /// The species whose photo stands in for a subspecies/variety profile.
@@ -49,14 +48,14 @@ nonisolated struct PlantIDRefPhoto: Sendable, Equatable {
 final class PlantIDRefPhotos {
     static let shared = PlantIDRefPhotos()
 
-    private(set) var folder: URL?
+    /// Where the photos are read from; set once the index has been read.
+    private(set) var source: RefPhotoSource?
     private(set) var count = 0
     private(set) var built: String?
     @ObservationIgnored private var byClass: [Int: PlantIDRefIndex.Photo] = [:]
     @ObservationIgnored private var byName: [String: PlantIDRefIndex.Photo] = [:]
     @ObservationIgnored private var byPlant: [Int: PlantIDRefIndex.Photo] = [:]
-    @ObservationIgnored private var loading: URL?
-    @ObservationIgnored private var recheck: Task<Void, Never>?
+    @ObservationIgnored private var loading: RefPhotoSource?
     /// Bumped whenever an index is read: photo views ask again then.
     private(set) var revision = 0
     nonisolated private static let logger = Logger(subsystem: "org.gruenschloss.izzymap", category: "PlantID")
@@ -70,113 +69,36 @@ final class PlantIDRefPhotos {
     }
     nonisolated private static let cache = Cache()
 
-    /// The folder holding index.json, if any.
-    static func locate(packs: PackStore) -> URL? {
-        func has(_ dir: URL) -> Bool {
-            FileManager.default.fileExists(atPath: dir.appending(path: RefPhotoFiles.index).path(percentEncoded: false))
-        }
+    /// The photos on this device, if any: the pack's, as the store found
+    /// them (each file opened when it is shown, never the whole folder
+    /// staged: `PackFiles`), or a developer's folder.
+    static func locate(packs: PackStore) -> RefPhotoSource? {
         #if DEBUG
         if let dir = UserDefaults.standard.string(forKey: "refPhotosDir"), !dir.isEmpty {
-            let url = URL(filePath: dir, directoryHint: .isDirectory)
-            return has(url) ? url : nil
+            return RefPhotoSource(folder: URL(filePath: dir, directoryHint: .isDirectory))
         }
         if case let .debugDirectory(data) = packs.mode {
-            return RefPhotoFiles.staged(in: data).first(where: has)
+            return RefPhotoFiles.staged(in: data).lazy.compactMap(RefPhotoSource.init(folder:)).first
         }
         #endif
-        return locateInPack(installed: packs.state(.refphotos).isInstalled)
+        return packs.refPhotos
     }
 
-    /// The installed pack's folder (a synchronous call into the system:
-    /// off the main thread). Asked for as a FOLDER: iOS 27's `url(for:)`
-    /// stages each requested path into the shared `Staging/Unlocalized/`,
-    /// so looking up index.json staged only index.json and every photo
-    /// beside it was missing ("Couldn't show the photo", 2026-11-08); a
-    /// folder lookup stages the whole folder. Done once per pack version
-    /// (index.json's size and date), not on every Identify open.
-    nonisolated static func locateInPack(installed: Bool) -> URL? {
-        guard installed else {
-            staged.withLock { $0 = nil }
-            return nil
-        }
-        let manager = AssetPackManager.shared
-        let fm = FileManager.default
-        func hasIndex(_ dir: URL) -> Bool { fm.fileExists(atPath: dir.appending(path: RefPhotoFiles.index).path(percentEncoded: false)) }
-        guard let index = try? manager.url(for: FilePath("\(RefPhotoFiles.folder)/\(RefPhotoFiles.index)")) else { return nil }
-        let attributes = try? fm.attributesOfItem(atPath: index.path(percentEncoded: false))
-        let version = "\(attributes?[.size] ?? "?")|\((attributes?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)"
-        if let known = staged.withLock({ $0 }), known.version == version, hasIndex(known.dir) { return known.dir }
-        let start = ContinuousClock.now
-        if let dir = try? manager.url(for: FilePath(RefPhotoFiles.folder)), hasIndex(dir) {
-            staged.withLock { $0 = (version, dir) }
-            logger.info("refphotos: folder staged in \(start.duration(to: .now), privacy: .public)")
-            return dir
-        }
-        // the folder didn't resolve: index.json's own folder (photos may be missing)
-        logger.error("refphotos: folder lookup failed; using index.json's folder")
-        let dir = index.deletingLastPathComponent()
-        return hasIndex(dir) ? dir : nil
-    }
-
-    /// The staged folder and the index version it was staged for.
-    nonisolated private static let staged = Mutex<(version: String, dir: URL)?>(nil)
-
-    /// Reads the index when the pack's folder is new (cheap when unchanged);
-    /// forgets it when the pack is gone (removed, or replaced by a version
-    /// whose files aren't in place yet), so no view points at missing files.
+    /// Reads the index when the pack is new (cheap when unchanged); forgets
+    /// it when the pack is gone, so no view points at missing files.
     func use(packs: PackStore) {
-        // where the pack's files are, asked off the main thread: url(for:)
-        // is a synchronous call into the system (it ran on every open of
-        // Identify, and again when the camera closed)
-        lookups += 1
-        let generation = lookups
-        Task {
-            let dir = await lookUp(packs)
-            guard generation == lookups else { return }   // a newer look meanwhile
-            apply(dir, packs: packs)
-        }
-    }
-
-    @ObservationIgnored private var lookups = 0
-
-    /// `locate`, with the system's part off the main thread.
-    private func lookUp(_ packs: PackStore) async -> URL? {
-        #if DEBUG
-        if UserDefaults.standard.string(forKey: "refPhotosDir")?.isEmpty == false || packs.mode != .assetPacks {
-            return Self.locate(packs: packs)
-        }
-        #endif
-        let installed = packs.state(.refphotos).isInstalled
-        return await Task.detached(priority: .userInitiated) { Self.locateInPack(installed: installed) }.value
-    }
-
-    private func apply(_ found: URL?, packs: PackStore) {
-        guard let dir = found else {
-            if folder != nil || loading != nil { forget() }
-            // installed but its files not in place yet (the pack arriving):
-            // look again shortly — no further state change may come
-            if packs.state(.refphotos).isInstalled, recheck == nil {
-                recheck = Task {
-                    for delay in [1, 3, 10, 30] {
-                        try? await Task.sleep(for: .seconds(delay))
-                        guard !Task.isCancelled, folder == nil else { break }
-                        if await lookUp(packs) != nil { recheck = nil; use(packs: packs); return }
-                    }
-                    recheck = nil
-                }
-            }
+        guard let dir = Self.locate(packs: packs) else {
+            if source != nil || loading != nil { forget() }
             return
         }
-        recheck?.cancel()
-        recheck = nil
-        guard dir != folder, dir != loading else { return }
+        guard dir != source, dir != loading else { return }
         loading = dir
         Task {
             // decoded and keyed off the main thread (~18k photos; read at launch now)
             let read: (PlantIDRefIndex, [Int: PlantIDRefIndex.Photo], [Int: PlantIDRefIndex.Photo])? =
                 await Task.detached(priority: .utility) {
                     do {
-                        let d = try JSONDecoder().decode(PlantIDRefIndex.self, from: Data(contentsOf: dir.appending(path: RefPhotoFiles.index)))
+                        let d = try JSONDecoder().decode(PlantIDRefIndex.self, from: dir.data(RefPhotoFiles.index))
                         var c: [Int: PlantIDRefIndex.Photo] = [:]
                         var g: [Int: PlantIDRefIndex.Photo] = [:]
                         for p in d.photos.values {
@@ -189,7 +111,7 @@ final class PlantIDRefPhotos {
                         return nil
                     }
                 }.value
-            guard loading == dir else { return }   // forgotten (or another folder) meanwhile
+            guard loading == dir else { return }   // forgotten (or another version) meanwhile
             loading = nil
             guard let read else { return }
             let (decoded, c, g) = read
@@ -198,16 +120,17 @@ final class PlantIDRefPhotos {
             byName = decoded.photos
             count = decoded.photos.count
             built = decoded.built
-            folder = dir
+            source = dir
+            Self.cache.images.removeAllObjects()   // the same names in a new version
             revision += 1
-            Self.logger.info("refphotos: \(decoded.photos.count) photos in \(dir.path(percentEncoded: false), privacy: .public)")
+            Self.logger.info("refphotos: \(decoded.photos.count) photos (\(dir.id, privacy: .public))")
         }
     }
 
     private func forget() {
         Self.logger.info("refphotos: gone, index forgotten")
         loading = nil
-        folder = nil
+        source = nil
         byClass = [:]
         byName = [:]
         byPlant = [:]
@@ -221,13 +144,13 @@ final class PlantIDRefPhotos {
     /// else by name. The DEBUG fake identifier's labels aren't the pack's
     /// rows: by name only.
     func photo(for label: Int, name: String?) -> PlantIDRefPhoto? {
-        guard let folder else { return nil }
+        guard let source else { return nil }
         var byIndex = byClass[label]
         #if DEBUG
         if !(UserDefaults.standard.string(forKey: "plantIDFake") ?? "").isEmpty { byIndex = nil }
         #endif
         guard let p = byIndex ?? name.flatMap({ byName[$0] }) else { return nil }
-        return PlantIDRefPhoto(url: folder.appending(path: p.file), attribution: p.attribution,
+        return PlantIDRefPhoto(file: p.file, source: source, attribution: p.attribution,
                                caption: p.caption.flatMap { $0.isEmpty ? nil : $0 })
     }
 
@@ -237,7 +160,7 @@ final class PlantIDRefPhotos {
     /// species (a subspecies profile shows its species' photo, as Identify
     /// does).
     func photo(forPlant plant: Plant) -> PlantIDRefPhoto? {
-        guard let folder else { return nil }
+        guard let source else { return nil }
         var bySpecies: String?
         var found = byPlant[plant.id] ?? byName[plant.name]
         if found == nil, let species = plant.species, species != plant.name, let p = byName[species] {
@@ -245,24 +168,24 @@ final class PlantIDRefPhotos {
             bySpecies = species
         }
         guard let p = found else { return nil }
-        return PlantIDRefPhoto(url: folder.appending(path: p.file), attribution: p.attribution,
+        return PlantIDRefPhoto(file: p.file, source: source, attribution: p.attribution,
                                caption: p.caption.flatMap { $0.isEmpty ? nil : $0 }, matchedSpecies: bySpecies)
     }
 
     /// The index is read (the pack is on the device).
-    var available: Bool { folder != nil }
+    var available: Bool { source != nil }
 
     /// The photo decoded at `pixels` on its long edge (ImageIO thumbnail:
     /// AVIF or JPEG), off the main thread, cached; nil when it can't be
     /// decoded (the reason is logged, category RefPhotos) or didn't decode
     /// in time — the view then sets the name as a plate, never a blank box.
     nonisolated static func image(_ photo: PlantIDRefPhoto, pixels: Int) async -> UIImage? {
-        let name = "\(photo.url.lastPathComponent)@\(pixels)"
+        let name = "\(photo.file)@\(pixels)"
         if let hit = cache.images.object(forKey: name as NSString) { return hit }
-        let made = await RefPhotoDecoder.lane.run(file: photo.url.lastPathComponent) {
+        let made = await RefPhotoDecoder.lane.run(file: photo.file) {
             let key = name as NSString
             if let hit = cache.images.object(forKey: key) { return hit }
-            let img = RefPhotoDecoder.decode(photo.url, pixels: pixels)
+            let img = RefPhotoDecoder.decode(photo, pixels: pixels)
             // a late answer (after the lane's timeout) still fills the cache
             if let img { cache.images.setObject(img, forKey: key) }
             return img
@@ -271,21 +194,16 @@ final class PlantIDRefPhotos {
     }
 }
 
-/// ImageIO decoding of the reference photos, with the evidence logged on a
-/// failure: which way in (a URL source, else the bytes read by the app
-/// itself — the pack lives in a Background Assets daemon's container, so a
-/// URL source opened inside ImageIO is worth a fallback), what ImageIO made
-/// of the file, how long it took. (2026-11-06: photos stayed grey on an
-/// iPhone while the pack was arriving and the model loading; fine after a
-/// reopen — hence the view's retries and the index revision.)
+/// ImageIO decoding of the reference photos, from the file's bytes, with
+/// the evidence logged on a failure: what ImageIO made of the file, how
+/// long it took. (2026-11-06: photos stayed grey on an iPhone while the
+/// pack was arriving and the model loading; fine after a reopen — hence the
+/// view's retries and the index revision.)
 nonisolated enum RefPhotoDecoder {
     static let log = Logger(subsystem: "org.gruenschloss.izzymap", category: "RefPhotos")
 
-    enum Way: String, Sendable { case url, data }
-
     /// One decode, described.
     struct Attempt: Sendable {
-        var way: Way
         var bytes: Int?
         var readError: String?
         var sourceCreated = false
@@ -301,8 +219,8 @@ nonisolated enum RefPhotoDecoder {
 
         var line: String {
             var parts: [String] = []
-            if way == .data { parts.append(readError.map { "read failed: \($0)" } ?? "read \(bytes.map(String.init) ?? "?") B") }
-            if way == .data, readError != nil { return parts.joined() }
+            if let readError { return "read failed: \(readError)" }
+            parts.append("read \(bytes.map(String.init) ?? "?") B")
             parts.append(sourceCreated ? "source yes" : "source NIL")
             if sourceCreated {
                 parts.append(type ?? "type nil")
@@ -317,47 +235,34 @@ nonisolated enum RefPhotoDecoder {
         }
     }
 
-    /// The photo at `pixels`: from a URL source, else from the bytes; each
-    /// failure logged with what ImageIO said.
-    static func decode(_ url: URL, pixels: Int) -> UIImage? {
-        let (img, a) = attempt(url, pixels: pixels, way: .url)
+    /// The photo at `pixels`; a failure is logged with what ImageIO said.
+    static func decode(_ photo: PlantIDRefPhoto, pixels: Int) -> UIImage? {
+        let (img, a) = attempt(photo, pixels: pixels)
         if let img { return UIImage(cgImage: img) }
-        log.error("refphoto \(url.lastPathComponent, privacy: .public) via url failed: \(a.line, privacy: .public)")
-        let (img2, b) = attempt(url, pixels: pixels, way: .data)
-        if let img2 {
-            log.notice("refphoto \(url.lastPathComponent, privacy: .public) decoded via data instead (\(b.line, privacy: .public))")
-            return UIImage(cgImage: img2)
-        }
-        log.error("refphoto \(url.lastPathComponent, privacy: .public) via data failed: \(b.line, privacy: .public)")
+        log.error("refphoto \(photo.file, privacy: .public) failed: \(a.line, privacy: .public)")
         return nil
     }
 
-    /// One way in: the thumbnail (ImageIO scales while decoding), else the
-    /// whole image (the photos are ≤ 512 px).
-    private static func attempt(_ url: URL, pixels: Int, way: Way) -> (CGImage?, Attempt) {
-        var a = Attempt(way: way)
+    /// The thumbnail (ImageIO scales while decoding), else the whole image
+    /// (the photos are ≤ 512 px).
+    private static func attempt(_ photo: PlantIDRefPhoto, pixels: Int) -> (CGImage?, Attempt) {
+        var a = Attempt()
         let t0 = ContinuousClock.now
         func done(_ img: CGImage?) -> (CGImage?, Attempt) {
             a.ms = (ContinuousClock.now - t0) / .milliseconds(1)
             return (img, a)
         }
-        let src: CGImageSource?
-        switch way {
-        case .url:
-            src = CGImageSourceCreateWithURL(url as CFURL, nil)
-        case .data:
-            let data: Data
-            do {
-                data = try Data(contentsOf: url, options: .mappedIfSafe)
-            } catch {
-                let ns = error as NSError
-                a.readError = "\(ns.domain) \(ns.code)\((ns.userInfo[NSUnderlyingErrorKey] as? NSError).map { " (\($0.domain) \($0.code))" } ?? "")"
-                return done(nil)
-            }
-            a.bytes = data.count
-            let hint: [CFString: Any] = [kCGImageSourceTypeIdentifierHint: url.pathExtension.lowercased() == "avif" ? "public.avif" : "public.jpeg"]
-            src = CGImageSourceCreateWithData(data as CFData, hint as CFDictionary)
+        let data: Data
+        do {
+            data = try photo.source.data(photo.file)
+        } catch {
+            let ns = error as NSError
+            a.readError = "\(ns.domain) \(ns.code)\((ns.userInfo[NSUnderlyingErrorKey] as? NSError).map { " (\($0.domain) \($0.code))" } ?? "")"
+            return done(nil)
         }
+        a.bytes = data.count
+        let hint: [CFString: Any] = [kCGImageSourceTypeIdentifierHint: photo.file.lowercased().hasSuffix(".avif") ? "public.avif" : "public.jpeg"]
+        let src = CGImageSourceCreateWithData(data as CFData, hint as CFDictionary)
         guard let src else { return done(nil) }
         a.sourceCreated = true
         a.type = CGImageSourceGetType(src) as String?
@@ -519,7 +424,7 @@ nonisolated enum RefPhotoDecoder {
 /// stand-in's caption ("Herbarium specimen") over its lower edge from
 /// tile size up (a list thumbnail is too small to carry it).
 private struct PhotoRequest: Equatable {
-    let url: URL
+    let file: String
     let revision: Int
 }
 
@@ -560,8 +465,8 @@ struct RefPhotoImage: View {
         }
         // again for a new index (a pack update); a failed decode is retried
         // (RefPhotoLoad) and the photo replaces the plate when it comes
-        .task(id: PhotoRequest(url: photo.url, revision: PlantIDRefPhotos.shared.revision)) {
-            let key = PhotoRequest(url: photo.url, revision: PlantIDRefPhotos.shared.revision)
+        .task(id: PhotoRequest(file: photo.file, revision: PlantIDRefPhotos.shared.revision)) {
+            let key = PhotoRequest(file: photo.file, revision: PlantIDRefPhotos.shared.revision)
             if image != nil, loaded == key { return }
             image = nil
             failed = false

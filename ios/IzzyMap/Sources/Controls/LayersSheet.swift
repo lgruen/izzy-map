@@ -162,7 +162,8 @@ struct LayersSheet: View {
         let store = model.shared.packs
         // what the App Store doesn't offer yet can't be got from a tile, nor
         // what is here but unusable (Storage says what to do)
-        let missing = list.filter { !store.state($0).isInstalled && store.state($0) != .unpublished && store.unusable[$0] == nil }
+        let missing = list.filter { !store.state($0).isInstalled && store.state($0) != .unpublished
+            && !store.state($0).isUnreadable && store.unusable[$0] == nil }
         guard store.canFetch, store.isResolved, !missing.isEmpty else { return nil }
         let states = missing.map {
             PackRowStatus.of(store.state($0), pack: $0, canFetch: true, online: Connectivity.shared.online,
@@ -175,7 +176,8 @@ struct LayersSheet: View {
         }
         let status: PackRowStatus = if busy.isEmpty { .get }
             else if moving.isEmpty { busy[0] }
-            else { .downloading(moving.map { $0.progress ?? 0 }.reduce(0, +) / Double(moving.count)) }
+            else if moving.allSatisfy({ $0 == .finishing }) { .finishing }
+            else { .downloading(moving.map { $0 == .finishing ? 1 : $0.progress ?? 0 }.reduce(0, +) / Double(moving.count)) }
         // the seasons tile: while some seasons come, the idle ones are still
         // one tap away (the badge keeps its arrow)
         let idle = zip(missing, states).filter { !$0.1.isBusy }.map(\.0)
@@ -183,6 +185,7 @@ struct LayersSheet: View {
         let more = idle.isEmpty ? "" : " · \(StorageText.size(bytes)) more"
         let text: String = switch status {
         case let .downloading(f): idle.isEmpty ? "Downloading \(StorageText.percent(f ?? 0))" : "\(StorageText.percent(f ?? 0))\(more)"
+        case .finishing: idle.isEmpty ? "Getting ready" : "Getting ready\(more)"
         case .paused(.offline): idle.isEmpty ? "Waiting for an internet connection" : "Waiting\(more)"
         case .paused: idle.isEmpty ? "Paused" : "Paused\(more)"
         default: StorageText.size(bytes)

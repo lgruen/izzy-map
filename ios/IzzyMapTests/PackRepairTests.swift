@@ -47,7 +47,7 @@ struct PackRepairTests {
     }
 
     /// A small valid PMTiles archive; its bytes (to "download" it again).
-    private static func pmtiles(_ url: URL) throws -> Data {
+    static func pmtiles(_ url: URL) throws -> Data {
         let w = try PMTilesWriter(destination: url, tileType: .png)
         for x in 0 ..< 32 { try w.add(z: 8, x: x, y: 100, data: Data(repeating: UInt8(x), count: 700 + x)) }
         _ = try w.finish(name: "t", attribution: "t", metadata: [:])
@@ -55,7 +55,7 @@ struct PackRepairTests {
     }
 
     /// `<dir>/plantid/` as the pack ships it (tiny); the head's full bytes.
-    private static func plantID(in dir: URL) throws -> (folder: URL, head: Data) {
+    static func plantID(in dir: URL) throws -> (folder: URL, head: Data) {
         let folder = dir.appending(path: PlantIDFiles.folder, directoryHint: .isDirectory)
         let encoder = dir.appending(path: "encoder-h17p", directoryHint: .isDirectory), asset = EncoderFiles.asset(in: encoder)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

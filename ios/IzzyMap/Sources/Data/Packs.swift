@@ -164,9 +164,9 @@ nonisolated enum RefPhotoFiles {
          data.appending(path: "../pipeline/cache/plantid/refphotos/pack/\(folder)", directoryHint: .isDirectory)]
     }
 
-    /// The folder and its index: the index is a file `url(for:)` resolves,
-    /// so the installed check finds the folder through it (a directory alone
-    /// may not resolve). Mirrors asset_packs.json.
+    /// The folder and its index. The pack counts as installed once the index
+    /// opens; the photos are opened one by one (`RefPhotoSource`). Mirrors
+    /// asset_packs.json.
     static let packPaths = [
         "refphotos/",
         "refphotos/index.json",
@@ -199,4 +199,23 @@ nonisolated enum PackState: Equatable, Sendable {
     case unpublished
 
     var isInstalled: Bool { self == .installed }
+
+    /// Downloaded, not opened yet (iOS is unpacking it, or its files are being
+    /// copied). It shows as getting ready, never as "Downloading · 100 %".
+    var isFinishing: Bool {
+        if case let .downloading(f?) = self { Self.isDone(f) } else { false }
+    }
+
+    /// From here on "100 %" is what a percentage would say.
+    static func isDone(_ fraction: Double) -> Bool { fraction >= 0.995 }
+
+    /// Downloaded, but its files don't open for now: another look may help,
+    /// another download can't.
+    var isUnreadable: Bool { self == .failed(PackStore.unreadable) }
+
+    /// On the device, and of no use: any of the reasons.
+    var isStuck: Bool {
+        guard case let .failed(why) = self else { return false }
+        return [PackStore.unreadable, PackStore.damaged, PackStore.blocked, PackStore.noSpace].contains(why)
+    }
 }

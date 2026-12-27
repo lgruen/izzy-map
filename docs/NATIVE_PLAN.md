@@ -109,23 +109,47 @@ Sources: [A] SDK headers `BackgroundAssets.framework/Headers/BAAssetPackManager.
 is the introduction); [I] forum threads 845418 / 850707 (Xcode 27 scheme
 option; simulator problems on 27.1).
 
-- **File access for MapLibre:** `AssetPackManager.shared.url(for: FilePath)`
-  (iOS 26, nonisolated) returns a file URL — the only API that gives a path,
-  so `pmtiles://file://` uses it. All packs merge into ONE namespace (file
-  names must be unique across packs); the URL must not be persisted beyond
-  the process; it is "well formed even if no item exists", so the app checks
-  readability; "less efficient" than `descriptor(for:)` (an fd the caller
-  closes) / `contents(at:)` (mmapped `Data`) — call it off the main thread
-  [A]. `PackStore` resolves at launch and after each download, never per
-  tile, and off the main thread: the first touch of `AssetPackManager.shared`
-  connects to the helper service (0.2–0.27 s on the 27.2 simulator).
-- **On-disk form — not yet verified on a device:** an `.aar` is an Apple
-  Archive (pbz, block compression); `url`/`descriptor`/mmap imply extracted
-  plain files, but whether they sit uncompressed at a stable path is
-  undocumented. On the 27.2 simulator `url(for:)` points into a system
-  daemon's container: `…/Containers/Data/InternalDaemon/<uuid>/Library/Caches/
-  org.gruenschloss.izzymap/Staging/Unlocalized/<file>`. Check on the first
-  real install (log `Packs` category, debug level prints each resolved path).
+- **File access for MapLibre and Core AI** (`Data/PackFiles.swift`,
+  2026-12-28). Both need a path. Background Assets has one call that gives
+  one, `AssetPackManager.shared.url(for: FilePath)`, and on two iPhones it
+  began to throw for EVERY pack at once (NSCocoaError 513 / EPERM, "no
+  permission to save Staged Subpaths.plist"): on 2026-11-08 (iOS 27.2), and
+  on 2026-12-28 (27.3) right after a new pack had finished downloading. The
+  first lasted across restarts until IzzyMap was reinstalled. The cause
+  inside iOS is unknown. `descriptor(for:)` still opened every file at full
+  size both times, so the packs are reached from there:
+  1. **clone** each file from its open descriptor (`fclonefileat`) into
+     `Application Support/PackFiles/<pack>/<version-identity>/`, excluded from
+     backup, laid out like the pack. An APFS clone shares its blocks: 0.3 ms
+     and no extra space for 600 MB on the Mac. Whether an iPhone's sandbox
+     allows it from the system's container is NOT known yet; Diagnostics
+     says which way each pack took and the errno of a refused clone;
+  2. if refused, **`url(for:)`** as before (its URL is used for this process
+     only; it is "well formed even if no item exists", so the app checks
+     that the file is readable);
+  3. if that throws too, a **plain copy** (`fcopyfile`): it takes the space
+     twice, so only with that much free plus 500 MB, one pack at a time, off
+     the lookup; the row says "Downloaded, getting ready" meanwhile.
+  A folder is made under a temporary name and renamed when every file is
+  there. Its name carries the pack's version and a hash of each file's path,
+  inode, size and date (not the device number, which isn't promised to
+  survive a restart), so later launches use it as it is. A new version gets a
+  folder beside the old one; the old one is deleted at the next launch
+  (MapLibre opens its archive by path for every read) and serves until the
+  new one can be reached. A map she removes takes its clone with it. The
+  encoder's file list comes from its manifest; paths that leave the folder
+  are refused. Everything runs off the main thread, at launch and after each
+  download, never per tile. All packs merge into ONE namespace (file names
+  must be unique across packs) [A].
+- **Reference photos are opened one by one** (`RefPhotoSource`): the pack
+  counts as installed when `refphotos/index.json` opens. `url(for:)` on the
+  folder staged ~18,000 photos: 11.8 s of a 12.2 s launch lookup (iPhone,
+  2026-12-28), and nothing is requested until that lookup is done.
+- **On-disk form (iPhone, 2026-12-28):** plain files at full size in a
+  system daemon's container, `…/Library/Application Support/<bundle>/Asset
+  Packs/<uuid>/Contents/<file>`; the app can neither list those folders nor
+  open the files by path. `url(for:)` puts what it is asked for into
+  `…/Library/Caches/<bundle>/Staging/Unlocalized/`.
 - **Packaging is lossless:** `xcrun ba-package` (2.0) only archives;
   `pipeline/build_packs.py --verify all` extracts every pack with `aa` and
   SHA-256-matches all 14 PMTiles against `data/` (2026-11-03). PNG/aerial
