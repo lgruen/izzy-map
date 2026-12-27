@@ -52,6 +52,44 @@ struct PackQueueTests {
 
     private func isFailed(_ state: PackState) -> Bool { if case .failed = state { true } else { false } }
 
+    // MARK: Updates that stop
+
+    @Test func anUpdateThatStoppedIsAskedForAgain() async {
+        let system = FakePackSystem(installed: [.vector, .plantid], seconds: 0.05)
+        let store = await PackStore.testing(system: system, defaults: defaults(), tuning: Self.tuning)
+        defer { store.shutdown() }
+        system.stallUpdate(.plantid, at: 0.76)
+        #expect(await eventually { store.updates[.plantid] == 0.76 })
+        // still moving a moment ago: left to the system
+        await store.resync()
+        #expect(system.updateRequests.isEmpty)
+        try? await Task.sleep(for: .milliseconds(100))
+        await store.resync()
+        #expect(await eventually { system.updateRequests == ["plantid"] && store.updates[.plantid] == nil })
+        #expect(store.state(.plantid).isInstalled)
+        // up to date now: never asked for again
+        try? await Task.sleep(for: .milliseconds(100))
+        await store.resync()
+        #expect(system.updateRequests.count == 1)
+    }
+
+    @Test func aFailedUpdateRequestKeepsThePackAndIsNotRepeatedAtOnce() async {
+        let system = FakePackSystem(installed: [.vector, .plantid], seconds: 0.05)
+        let store = await PackStore.testing(system: system, defaults: defaults(), tuning: Self.tuning)
+        defer { store.shutdown() }
+        system.stallUpdate(.plantid, at: 0.76, fails: true)
+        #expect(await eventually { store.updates[.plantid] == 0.76 })
+        store.simulateConnectivity(false)
+        try? await Task.sleep(for: .milliseconds(100))
+        await store.resync()
+        #expect(system.updateRequests.isEmpty)   // offline: not asked
+        store.simulateConnectivity(true)
+        #expect(await eventually { system.updateRequests.count == 1 && store.updates[.plantid] == nil })
+        for _ in 0 ..< 3 { await store.resync() }
+        #expect(system.updateRequests.count == 1)
+        #expect(store.state(.plantid).isInstalled && status(store, .plantid) == .onDevice)
+    }
+
     // MARK: One at a time
 
     @Test func queuedRowsSayTheirPlace() {

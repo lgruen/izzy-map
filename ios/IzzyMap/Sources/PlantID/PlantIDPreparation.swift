@@ -35,6 +35,7 @@ final class PlantIDPreparation {
             guard !PlantIDEncoder.isPrepared(encoder) else { return }
             guard begin(key) else {
                 logger.error("model not prepared ahead: the last attempt never came back")
+                PlantIDLoadLog.recordFailure(PlantIDFailure.model("the last attempt never came back"), stage: "preparing")
                 return
             }
             PlantIDEngine.loadsInFlight.withLock { $0 += 1 }
@@ -50,6 +51,7 @@ final class PlantIDPreparation {
             } catch {
                 // Identify tries again and says what is wrong
                 logger.error("model not prepared: \(String(describing: error), privacy: .public)")
+                PlantIDLoadLog.recordFailure(error, stage: "preparing")
             }
             await MainActor.run { shared.isRunning = false }
         }

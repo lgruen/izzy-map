@@ -51,6 +51,17 @@ struct PackTests {
         defaults.removePersistentDomain(forName: "preparation-test")
     }
 
+    /// Diagnostics says why the model didn't load, in the system's words.
+    @Test func aFailedLoadIsKeptForDiagnostics() throws {
+        let defaults = try #require(UserDefaults(suiteName: "load-failure-test"))
+        defaults.removePersistentDomain(forName: "load-failure-test")
+        #expect(PlantIDLoadLog.lastFailure(defaults) == nil)
+        PlantIDLoadLog.recordFailure(PlantIDFailure.model("AIModelError 3"), stage: "loading", defaults)
+        let line = try #require(PlantIDLoadLog.lastFailure(defaults))
+        #expect(line.hasPrefix("loading: ") && line.contains("AIModelError 3") && line.contains("iOS"))
+        defaults.removePersistentDomain(forName: "load-failure-test")
+    }
+
     @Test func fileNamesAreUniqueInTheSharedNamespace() {
         let names = Archive.allCases.map(\.fileName)
         #expect(Set(names).count == names.count)

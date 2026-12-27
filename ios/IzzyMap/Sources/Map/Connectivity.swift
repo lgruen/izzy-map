@@ -23,6 +23,8 @@ final class Connectivity {
     static let shared = Connectivity()
 
     private(set) var online = false
+    /// Mobile data or a hotspot.
+    @ObservationIgnored private(set) var expensive = false
     @ObservationIgnored private let monitor = NWPathMonitor()
     @ObservationIgnored private var handlers: [UUID: @MainActor (Bool) -> Void] = [:]
 
@@ -37,8 +39,11 @@ final class Connectivity {
         if UserDefaults.standard.bool(forKey: "failRequests") { Self.failEveryRequest() }
         #endif
         monitor.pathUpdateHandler = { path in
-            let up = path.status == .satisfied
-            Task { @MainActor in Connectivity.shared.update(up) }
+            let up = path.status == .satisfied, expensive = path.isExpensive
+            Task { @MainActor in
+                Connectivity.shared.expensive = expensive
+                Connectivity.shared.update(up)
+            }
         }
         monitor.start(queue: DispatchQueue(label: "org.gruenschloss.izzymap.path"))
     }

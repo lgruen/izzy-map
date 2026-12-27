@@ -5,7 +5,7 @@ import os
 /// one is a first: Core AI prepares a model for the device once per model
 /// and iOS version, and keeps that.
 nonisolated enum PlantIDLoadLog {
-    private static let lastKey = "plantIDLastLoad"
+    private static let lastKey = "plantIDLastLoad", failureKey = "plantIDLastFailure"
 
     /// The system hasn't prepared the encoder in `folder` for this device yet.
     static func isFirstLoad(_ folder: URL) -> Bool {
@@ -27,6 +27,15 @@ nonisolated enum PlantIDLoadLog {
             + " (\(steps.joined(separator: ", "))) · \(Date.now.formatted(.iso8601))"
         UserDefaults.standard.set(line, forKey: lastKey)
     }
+
+    /// Why a load, or preparing for one, failed: the system's own words, kept
+    /// for Diagnostics (Identify only says that it couldn't start).
+    static func recordFailure(_ error: any Error, stage: String, _ defaults: UserDefaults = .standard) {
+        defaults.set("\(stage): \(String(describing: error)) · iOS \(ProcessInfo.processInfo.operatingSystemVersionString)"
+            + " · \(Date.now.formatted(.iso8601))", forKey: failureKey)
+    }
+
+    static func lastFailure(_ defaults: UserDefaults = .standard) -> String? { defaults.string(forKey: failureKey) }
 
     /// The last completed load, as Diagnostics shows it.
     static var lastLine: String? { UserDefaults.standard.string(forKey: lastKey) }

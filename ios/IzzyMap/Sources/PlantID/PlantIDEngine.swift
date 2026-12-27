@@ -80,6 +80,7 @@ actor PlantIDEngine {
         } catch {
             loading = nil
             Self.logger.error("load failed: \(String(describing: error), privacy: .public)")
+            PlantIDLoadLog.recordFailure(error, stage: "loading")
             throw error
         }
     }

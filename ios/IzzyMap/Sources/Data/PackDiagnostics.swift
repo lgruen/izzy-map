@@ -33,6 +33,7 @@ enum PackDiagnostics {
             let id = await Task.detached { PlantIDModelIdentity.load(dir) }.value
             lines.append("plant ID model: \(id.map { "\($0.line)\($0.summary.map { " · \($0)" } ?? "")" } ?? "no pipeline.json model block")")
             lines.append("plant ID last load: \(PlantIDLoadLog.lastLine ?? "none recorded")")
+            lines.append("plant ID last failure: \(PlantIDLoadLog.lastFailure() ?? "none recorded")")
             let first = await Task.detached { PlantIDLoadLog.isFirstLoad(encoder) }.value
             lines.append("plant ID prepared by the system: \(first ? "no" : "yes") (\(PlantIDEncoder.runtime))")
         }

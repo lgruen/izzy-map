@@ -117,7 +117,7 @@ nonisolated enum PlantIDEncoder {
             }
             return Encoder(function: function)
         } catch let e as PlantIDFailure { throw e } catch {
-            throw PlantIDFailure.model(error.localizedDescription)
+            throw PlantIDFailure.model(PackStore.describe(error))
         }
     }
 

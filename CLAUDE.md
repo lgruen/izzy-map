@@ -807,8 +807,8 @@ milestones, map-proof results); the design brief and language is
   AI's cache goes by content, so the pack's file is loaded in place. A
   smaller preparation step stays on the device, once per model and iOS
   version, done when the pack arrives (`PlantIDPreparation`). M4: first load
-  1.4–10 s, later 0.08 s (README "Load time"); not yet measured on an
-  iPhone. **Core AI ends the process, not throws, when the disk fills up
+  1.4–10 s, later 0.08 s (README "Load time"); iPhone 18 Pro Max: 0.11 s
+  once prepared (first load not recorded), 16e not measured yet. **Core AI ends the process, not throws, when the disk fills up
   while it prepares a model or the program's bytes are damaged** (macOS
   27.3), so a first load checks free space (model + 250 MB) and SHA-256
   first. No Core AI in the simulator: use `-plantIDFake` there, and
@@ -824,8 +824,10 @@ milestones, map-proof results); the design brief and language is
   that is not the (only) trigger. The cause inside iOS is UNKNOWN.
   `descriptor(for:)` opened every file at full size both times. So: clone
   from the descriptor into our container, else `url(for:)`, else a copy.
-  Unknown until a device says so: whether iOS allows the clone (Diagnostics:
-  "files by: clone / url(for:) / copy" and the errno, per pack). Never call
+  iOS 27.3 allows the clone (Leo's iPhone, build 31, 2026-12-28: every pack,
+  reused on the next launch; lookup 74 ms instead of 12.2 s); older iOS
+  versions unchecked. Diagnostics has "files by: clone / url(for:) / copy"
+  and the errno, per pack. Never call
   `url(for:)` for a check or a report: it writes into the pack's folder and
   copies what it is asked for (Diagnostics used to stage all 18,000
   reference photos). `PackStore.unusable` = `.blocked` only when every way
@@ -1205,8 +1207,10 @@ tree data sheets are fetched by the device straight from their publishers
   on Leo's iPhone (see Native gotchas): `PackFiles` clones, else asks for the
   URL, else copies; reference photos are opened one by one (the launch
   lookup took 12.2 s, 11.8 s of it staging their folder). Finished downloads
-  say "getting ready" instead of "100 %". NOT yet verified on an iPhone:
-  whether the clone is allowed, how long lookup and copy take.
+  say "getting ready" instead of "100 %". Verified on
+  that iPhone the same day (build 31, iOS 27.3): it opened every pack again
+  without a reinstall, all by clone, lookup 74 ms. Not seen yet: the plain
+  copy, and the 16e.
 - 2026-12-27: Plant ID's encoder moved from Core ML to Core AI, compiled
   ahead of time per chip in packs of its own (`encoder-h17p/h18p/h19p`), to
   cut load times Leo saw as minutes on the 16e (README "Load time"). No

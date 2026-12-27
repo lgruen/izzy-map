@@ -22,6 +22,9 @@ nonisolated protocol PackSystem: PackFileSource, AnyObject {
     /// `ensureLocalAvailability`: schedules the download if the pack isn't
     /// local, returns once it is (throws otherwise).
     func ensureLocalAvailability(_ id: String) async throws
+    /// The same for the LATEST version of a pack that is here in an older
+    /// one; returns once that is.
+    func update(_ id: String) async throws
     func remove(_ id: String) async throws
     /// `localStatus` (no server round trip).
     func localStatus(_ id: String) async -> PackSystemStatus
@@ -47,11 +50,13 @@ nonisolated struct PackManifestEntry: Sendable, Equatable {
     let downloadSize: Int
 }
 
-/// The system's local view of one pack (`AssetPack.Status`, the two flags
+/// The system's local view of one pack (`AssetPack.Status`, the flags
 /// the store acts on, plus the raw value for Diagnostics).
 nonisolated struct PackSystemStatus: Sendable, Equatable {
     var downloading = false
     var downloaded = false
+    /// The version here isn't the server's latest.
+    var outOfDate = false
     var raw: UInt = 0
 }
 
@@ -125,7 +130,11 @@ nonisolated final class ApplePackSystem: PackSystem {
         return (updating, removed)
     }
 
-    func ensureLocalAvailability(_ id: String) async throws {
+    func ensureLocalAvailability(_ id: String) async throws { try await ensure(id, latest: false) }
+
+    func update(_ id: String) async throws { try await ensure(id, latest: true) }
+
+    private func ensure(_ id: String, latest: Bool) async throws {
         let assetPack: AssetPack
         if let cached = known.withLock({ $0[id] }) {
             assetPack = cached
@@ -136,7 +145,7 @@ nonisolated final class ApplePackSystem: PackSystem {
             known.withLock { $0[id] = found }
             assetPack = found
         }
-        try await AssetPackManager.shared.ensureLocalAvailability(of: assetPack, requireLatestVersion: false)
+        try await AssetPackManager.shared.ensureLocalAvailability(of: assetPack, requireLatestVersion: latest)
     }
 
     func remove(_ id: String) async throws {
@@ -145,7 +154,8 @@ nonisolated final class ApplePackSystem: PackSystem {
 
     func localStatus(_ id: String) async -> PackSystemStatus {
         let s = await AssetPackManager.shared.localStatus(ofAssetPackWithID: id)
-        return PackSystemStatus(downloading: s.contains(.downloading), downloaded: s.contains(.downloaded), raw: UInt(s.rawValue))
+        return PackSystemStatus(downloading: s.contains(.downloading), downloaded: s.contains(.downloaded),
+                                outOfDate: s.contains(.outOfDate), raw: UInt(s.rawValue))
     }
 
     // MARK: Files
@@ -231,6 +241,10 @@ nonisolated final class FakePackSystem: PackSystem {
         var log: [String] = []
         var manifestFails = false
         /// `checkForUpdates` calls that don't return until `answerCatalogue`.
+        /// Local in an older version, the system not fetching the new one.
+        var stalledUpdates: Set<String> = []
+        var updateRequests: [String] = []
+        var updateFails = false
         var catalogueHangs = false
         var catalogueWaiters: [CheckedContinuation<Void, Never>] = []
         var subscriber: AsyncStream<PackSystemEvent>.Continuation?
@@ -333,6 +347,27 @@ nonisolated final class FakePackSystem: PackSystem {
     }
     /// The server offers it now (the device's catalogue follows).
     func publish(_ pack: Pack) { inner.withLock { _ = $0.unpublished.remove(pack.rawValue) } }
+    /// The system began a new version of an installed pack and stopped.
+    func stallUpdate(_ pack: Pack, at fraction: Double, fails: Bool = false) {
+        inner.withLock {
+            $0.stalledUpdates.insert(pack.rawValue)
+            $0.updateFails = fails
+        }
+        emit(pack.rawValue, .downloading(fraction))
+    }
+    var updateRequests: [String] { inner.withLock { $0.updateRequests } }
+
+    func update(_ id: String) async throws {
+        let fails = inner.withLock { i in
+            i.updateRequests.append(id)
+            return i.updateFails
+        }
+        if fails { throw URLError(.networkConnectionLost) }
+        emit(id, .downloading(0.9))
+        inner.withLock { _ = $0.stalledUpdates.remove(id) }
+        emit(id, .finished)
+    }
+
     /// The manifest can't be read (offline).
     func setManifestFails(_ on: Bool) { inner.withLock { $0.manifestFails = on } }
     var maxInFlight: Int { inner.withLock { $0.maxInFlight } }
@@ -516,7 +551,7 @@ nonisolated final class FakePackSystem: PackSystem {
     func localStatus(_ id: String) async -> PackSystemStatus {
         inner.withLock { i in
             PackSystemStatus(downloading: i.downloading[id] != nil, downloaded: i.installed.contains(id),
-                             raw: (i.downloading[id] != nil ? 32 : 0) | (i.installed.contains(id) ? 64 : 0))
+                             outOfDate: i.stalledUpdates.contains(id), raw: (i.downloading[id] != nil ? 32 : 0) | (i.installed.contains(id) ? 64 : 0))
         }
     }
 
