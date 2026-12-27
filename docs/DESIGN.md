@@ -578,8 +578,8 @@ Storage (reordered 2026-11-04 after Leo's first real-device pass):
 - **Diagnostics (hidden, Release too):** long-press the gauge (or "Model &
   training photos" on Identify): per pack, the system's view
   (`assetPackIsAvailableLocally`, `localStatus`, local version), ours,
-  the raw errors (domain, code), catalogue refreshes, and where every
-  expected file resolves (`url(for:)`, size, readable); Copy Diagnostics.
+  the raw errors (domain, code), catalogue refreshes, whether every
+  expected file opens, which way its files were reached (clone, `url(for:)`, copy) and why another failed; Copy Diagnostics.
 
 **Wording (Leo, 2026-12-27).** Write every message as a technical writer
 would for someone who has never heard of the app's insides:
@@ -632,6 +632,17 @@ screenshots of each in `StatesTests.testStateShots`):
   nothing calls a pack missing: Storage says "Checking…", Identify's first
   screen says nothing (the photo comes first anyway) and its framing step
   "Getting ready…" beside the dimmed button.
+- **Finished is not "100 %".** From 99.5 %, or once iOS says a download has
+  finished, until its files open: Storage "Downloaded, getting ready · 2.04
+  GB" (no bar), the chip "Maps downloaded, getting ready", a Layers tile
+  "Getting ready", Identify "Getting plant identification ready…". The
+  one-time preparation of plant ID afterwards: "Plant ID is getting ready" on
+  the chip, a line on Identify; photos can be taken meanwhile.
+- **Downloaded, but it doesn't open.** Never "didn't download", and never a
+  new download as the fix: "Can’t be opened yet · 275 MB" with **Try
+  Again** (only looks again). If that lasts: "Can’t be opened" and the steps at
+  the top of Storage. Without room to open it: "Needs more free space" and how
+  much to free up.
 - **Loading.** Plants section: "Loading plants…" with a small spinner in the
   summary row. No skeletons.
 - **Offline.** No global banner — offline is normal. Only what needs the

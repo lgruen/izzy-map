@@ -1,11 +1,24 @@
 import Foundation
+import Observation
 import os
 
 /// Core AI's last step on the device for a newly arrived (or, after an iOS
 /// update, the same) model, while she does something else (Apple's advice:
 /// never while someone waits for it), once per launch and model.
 @MainActor
-enum PlantIDPreparation {
+@Observable
+final class PlantIDPreparation {
+    static let shared = PlantIDPreparation()
+    /// Under way: Identify, Storage and the map's chip say "getting ready".
+    private(set) var isRunning = false
+
+    private init() {
+        #if DEBUG
+        // `-plantIDPreparing YES`: that state, for screenshots and tests
+        isRunning = UserDefaults.standard.bool(forKey: "plantIDPreparing")
+        #endif
+    }
+
     private static var tried: Set<String> = []
     /// The attempt under way. Core AI can end the process instead of
     /// throwing: an attempt that never came back is not repeated at launch
@@ -25,6 +38,7 @@ enum PlantIDPreparation {
                 return
             }
             PlantIDEngine.loadsInFlight.withLock { $0 += 1 }
+            await MainActor.run { shared.isRunning = true }
             defer {
                 end()
                 PlantIDEngine.loadsInFlight.withLock { $0 -= 1 }
@@ -37,6 +51,7 @@ enum PlantIDPreparation {
                 // Identify tries again and says what is wrong
                 logger.error("model not prepared: \(String(describing: error), privacy: .public)")
             }
+            await MainActor.run { shared.isRunning = false }
         }
     }
 

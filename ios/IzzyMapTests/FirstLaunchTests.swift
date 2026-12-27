@@ -64,6 +64,33 @@ struct FirstLaunchTests {
         #expect(plain.phase == .failed)
     }
 
+    /// Finished but not open yet: never "100 %", never "didn't download".
+    @Test func finishedDownloadsSayGettingReady() throws {
+        func chip(_ s: [Pack: PackState], preparing: Bool = false) -> CoreArrival? {
+            CoreArrival.of(states: s, sizes: sizes, resolved: true, canFetch: true, online: true, preparing: preparing)
+        }
+        let here = states([.vector: .installed, .topo: .installed, .relief: .installed, .plantid: .installed])
+        var s = here
+        s[.topo] = .downloading(1)
+        #expect(chip(s)?.text == "Maps downloaded, getting ready")
+        s[.topo] = .downloading(0.996)
+        #expect(chip(s)?.phase == .finishing)
+        s[.topo] = .downloading(0.99)
+        #expect(chip(s)?.text == "Maps downloading · 99\u{00A0}%")
+        // another one still coming: the download goes on
+        s[.topo] = .downloading(1)
+        s[.relief] = .downloading(nil)
+        guard case .arriving? = chip(s)?.phase else { Issue.record("\(String(describing: chip(s)))"); return }
+        // here, but its files don't open for now
+        s[.relief] = .installed
+        s[.topo] = .failed(PackStore.unreadable)
+        #expect(chip(s)?.text == "Maps can’t be opened yet · Try Again")
+        // everything here; the one-time preparation runs
+        #expect(chip(here) == nil)
+        #expect(chip(here, preparing: true)?.text == "Plant ID is getting ready")
+        #expect(chip(here, preparing: true)?.noun == "Plant ID")
+    }
+
     @Test func nothingToSayBeforeThePacksAreKnownOrWithoutAFetcher() {
         let none = states([:])
         #expect(CoreArrival.of(states: none, sizes: sizes, resolved: false, canFetch: true, online: true) == nil)

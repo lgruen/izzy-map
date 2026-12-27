@@ -190,7 +190,7 @@ struct RootView: View {
         .onChange(of: layout, initial: true) { _, new in model.layoutChanged(to: new) }
         // reference photos stand in for guide plants without one of their
         // own (plant sheets, Plants lists), not only inside Identify
-        .onChange(of: model.shared.packs.state(.refphotos), initial: true) { PlantIDRefPhotos.shared.use(packs: model.shared.packs) }
+        .onChange(of: model.shared.packs.refPhotos, initial: true) { PlantIDRefPhotos.shared.use(packs: model.shared.packs) }
         // in whole points: with the keyboard up over the panel sheet, the
         // sheet's keyboard layout handed the root a width of 390.0000000000001
         // and 390.00000000000006 on alternate passes (and an origin of −6e-14

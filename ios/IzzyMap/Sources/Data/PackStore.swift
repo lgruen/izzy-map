@@ -67,8 +67,8 @@ final class PackStore {
         var watchInterval: Duration = .seconds(30)
         /// Re-reads after "local, but its files don't open" (a move in progress?).
         var unreadableRechecks: [Duration] = [.seconds(3), .seconds(15)]
-        /// Refused lookups (`PackResolution.blocked`) count as "iOS won't
-        /// open it" (reinstall) only after persisting this long in the
+        /// A pack no way opens (`PackResolution.blocked`) counts as "can't be
+        /// opened" (reinstall) only after persisting this long in the
         /// foreground; until then the pack is just unreadable for now.
         var blockedAfter: Duration = .seconds(20)
         /// A request that failed while the system says it's still
@@ -133,6 +133,13 @@ final class PackStore {
     private(set) var plantIDDirectory: URL?
     /// The same for this chip's encoder pack (`EncoderFiles`).
     private(set) var encoderDirectory: URL?
+    /// The reference photos of plants, while their pack is here.
+    private(set) var refPhotos: RefPhotoSource?
+    /// The pack whose files are being copied (`PackFiles.copy`: only when iOS
+    /// allows neither a clone nor its own `url(for:)`). It shows as a download
+    /// that has finished and is being made ready.
+    private(set) var copying: Pack?
+    @ObservationIgnored private var copyTask: Task<Void, Never>?
     /// Packs on the device in an older version than this build reads (plant
     /// ID's v1 model): shown as an update on its way (`.downloading`), never
     /// as a failure — the system replaces them by itself.
@@ -249,17 +256,19 @@ final class PackStore {
     /// A damaged pack counts as missing: its archives never reach the map.
     private(set) var integrity: [Pack: PackIntegrity.Report] = [:]
     /// Packs the system has that the app won't use, and why. NEVER repaired
-    /// by the app itself: the automatic repair (remove, download again) was
-    /// followed on an iPhone (2026-11-08) by iOS refusing to hand out the
-    /// files of EVERY pack, across reboots, until a reinstall. Storage says
+    /// by the app itself: the automatic repair (remove, download again) once
+    /// acted on a photo that only looked missing (2026-11-08). Storage says
     /// which, and the fix: Remove and Get for an on-demand pack, otherwise
     /// delete and reinstall IzzyMap.
     private(set) var unusable: [Pack: Unusable] = [:]
     nonisolated enum Unusable: Equatable, Sendable {
         /// The files are cut short (positive evidence: `PackIntegrity`).
         case incomplete(String)
-        /// iOS refuses the lookups (`PackResolution.blocked`).
+        /// No way to its files works (`PackResolution.blocked`).
         case blocked
+        /// Only a copy of its files could be used, and this many bytes are
+        /// missing for one.
+        case noSpace(Int64)
     }
     /// The damage last logged per pack (one error line per failure).
     @ObservationIgnored private var notedDamage: [Pack: String] = [:]
@@ -414,6 +423,7 @@ final class PackStore {
         heartbeatTask?.cancel()
         recheckTask?.cancel()
         blockedCheckTask?.cancel()
+        copyTask?.cancel()
         catalogueCall?.cancel()
         for task in graceTasks { task.cancel() }
         runner?.cancel()
@@ -663,6 +673,8 @@ final class PackStore {
         } catch {
             Self.logger.error("\(pack.rawValue, privacy: .public): remove failed: \(String(describing: error), privacy: .public)")
         }
+        // the app's own clone of its files would keep their space
+        await Self.discardOffMain(pack, system)
         await refresh()
         // a download stopped from Storage: `refresh` only clears installed
         // packs, and a stopped one's late events are ignored
@@ -728,8 +740,11 @@ final class PackStore {
                 showUnusable(pack)
                 return drop(pack, token)
             }
+            if copying == pack, lastSystemLocal.contains(pack) { return drop(pack, token) }
             switch states[pack] {
-            case .downloading?, .paused?: break
+            case .downloading?, .paused?:
+                // (it "finished", yet isn't here)
+                if state(pack).isFinishing { states[pack] = .downloading(nil) }
             default: states[pack] = .downloading(nil)
             }
             lastEvent[pack] = .now
@@ -744,6 +759,8 @@ final class PackStore {
                     showUnusable(pack)
                     return drop(pack, token)
                 }
+                // its files are being copied: `refresh` has it once they are
+                if lastFound?.needsCopy.contains(pack) == true { return drop(pack, token) }
                 // "available" (the call returns at once for a local pack) but
                 // its files don't open: retrying the call can't help — say
                 // so, and look again shortly (a move in progress?)
@@ -1200,8 +1217,10 @@ final class PackStore {
         case .finished:
             Self.logger.info("\(pack.rawValue, privacy: .public): download finished")
             updates[pack] = nil
+            if case .downloading = states[pack], !stopped.contains(pack) { states[pack] = .downloading(1) }
             await refresh()
-            if !state(pack).isInstalled, !owned(pack), !stopped.contains(pack), !outdated.contains(pack), unusable[pack] == nil {
+            if !state(pack).isInstalled, !owned(pack), !stopped.contains(pack), !outdated.contains(pack), unusable[pack] == nil,
+               copying != pack, lastFound?.needsCopy.contains(pack) != true {
                 // a system download (core pack, update) whose files can't be
                 // read: a Retry, never a row stuck "Waiting" — after a
                 // second look (the files may still be moving into place)
@@ -1278,6 +1297,7 @@ final class PackStore {
                 found.location = DataLocation(origin: found.location.origin, archives: archives)
                 if pack == .plantid { found.plantID = plantIDDirectory }
                 if pack.isEncoder { found.folders[pack] = encoderDirectory }
+                if pack == .refphotos { found.refPhotos = refPhotos }
             }
         }
         // the integrity verdicts: a damaged pack is missing (its archives
@@ -1289,6 +1309,7 @@ final class PackStore {
         plantIDDirectory = found.plantID
         let encoder = Pack.encoder.flatMap { found.installed.contains($0) ? found.folders[$0] : nil }
         if encoderDirectory != encoder { encoderDirectory = encoder }
+        if refPhotos != found.refPhotos { refPhotos = found.refPhotos }
         let older = found.outdated.subtracting(found.installed)
         if outdated != older { outdated = older }
         var unreadable = false
@@ -1327,6 +1348,12 @@ final class PackStore {
                     Self.logger.notice("\(pack.rawValue, privacy: .public): an older version on the device; checking for updates")
                     Task { await self.refreshCatalogue(reason: "\(pack.rawValue): older version on the device") }
                 }
+            } else if found.needsCopy.contains(pack) {
+                // downloaded; its files are copied before it can be used
+                if !stopped.contains(pack), !state(pack).isFinishing { states[pack] = .downloading(1) }
+                updates[pack] = nil
+            } else if let short = found.noSpace[pack] {
+                nowUnusable[pack] = .noSpace(short)
             } else if found.blocked.contains(pack), isActive, !busy.contains(pack), updates[pack] == nil,
                       let since = blockedSince[pack], since.duration(to: .now) >= tuning.blockedAfter {
                 // the system has it and has refused its lookups for a while
@@ -1346,7 +1373,7 @@ final class PackStore {
                     unreadable = true
                 }
                 updates[pack] = nil
-            } else if states[pack] == .installed || states[pack] == .failed(Self.damaged) || states[pack] == .failed(Self.blocked) {
+            } else if states[pack] == .installed || (state(pack).isStuck && !owned(pack)) {
                 // gone from the device (removed, or iOS deleted it)
                 states[pack] = .notInstalled
                 updates[pack] = nil
@@ -1363,6 +1390,7 @@ final class PackStore {
         if unusable != nowUnusable { unusable = nowUnusable }
         for pack in nowUnusable.keys { showUnusable(pack) }
         publish(found.location)
+        copyNext(found.needsCopy)
         prepareModel()
         lastSync = .now
         if unreadable { scheduleRechecks() }
@@ -1371,6 +1399,32 @@ final class PackStore {
         // the queue moves on — the next CALL still waits for this one
         if let current, found.installed.contains(current) { attempt?.settle(.success(())) }
         updateBackground()
+    }
+
+    /// Copies the files of a pack that can't be used any other way, one pack
+    /// at a time, and looks again.
+    private func copyNext(_ packs: Set<Pack>) {
+        guard copyTask == nil, let system, let files = system.files,
+              let pack = Pack.allCases.first(where: { packs.contains($0) && !stopped.contains($0) }) else { return }
+        copying = pack
+        copyTask = Task { [weak self] in
+            await files.copy(pack, from: system)
+            guard let self, !Task.isCancelled else { return }
+            self.copying = nil
+            self.copyTask = nil
+            await self.refresh()
+        }
+    }
+
+    /// "Try Again" on a pack whose files didn't open: another look, by every
+    /// way. Nothing is downloaded.
+    func openAgain(_ pack: Pack) {
+        guard let system, state(pack).isUnreadable else { return }
+        states[pack] = .downloading(1)
+        Task {
+            await Self.forgetFailuresOffMain(pack, system)
+            await refresh()
+        }
     }
 
     /// Records the verdicts, persists passes, and takes damaged packs out of
@@ -1401,6 +1455,7 @@ final class PackStore {
             found.installed.remove(pack)
             for archive in pack.archives { archives[archive] = nil }
             if pack == .plantid { found.plantID = nil }
+            if pack == .refphotos { found.refPhotos = nil }
             found.folders[pack] = nil
         }
         found.location = DataLocation(origin: found.location.origin, archives: archives)
@@ -1422,6 +1477,7 @@ final class PackStore {
     private func showUnusable(_ pack: Pack) {
         let message = switch unusable[pack] {
         case .blocked?: Self.blocked
+        case .noSpace?: Self.noSpace
         default: Self.damaged
         }
         if states[pack] != .failed(message) { states[pack] = .failed(message) }
@@ -1604,9 +1660,10 @@ final class PackStore {
     }
 
     nonisolated static let unfinished = "Check your internet connection and free space, then try again."
-    nonisolated static let unreadable = "The download finished, but it can’t be opened."
+    nonisolated static let unreadable = "The download has finished, but it can’t be opened yet."
     nonisolated static let damaged = "The download is incomplete."
     nonisolated static let blocked = "The download can’t be opened."
+    nonisolated static let noSpace = "There isn’t enough free space to open the download."
 
     /// "No such asset pack" from Background Assets (the Swift error, or the
     /// bridged `BAManagedErrorCodeAssetPackNotFound`, code 0).
@@ -1627,6 +1684,14 @@ final class PackStore {
 
     @concurrent nonisolated private static func resolveOffMain(_ system: any PackSystem) async -> PackResolution {
         system.resolve()
+    }
+
+    @concurrent nonisolated private static func discardOffMain(_ pack: Pack, _ system: any PackSystem) async {
+        if !system.isLocal(pack) { system.files?.discard(pack) }
+    }
+
+    @concurrent nonisolated private static func forgetFailuresOffMain(_ pack: Pack, _ system: any PackSystem) async {
+        system.files?.forgetFailures(pack)
     }
 
     /// One pack's integrity verdict: `report` nil = passed in an earlier
@@ -1752,7 +1817,9 @@ protocol ContinuedWork: AnyObject {
 /// `-fakePacks <spec>`: comma-separated `pack[=state]`, state one of
 /// `installed` (the default), `downloading:<0…1>`, `paused`, `failed`,
 /// `unpublished`, `updating:<0…1>` (installed, a new version arriving),
-/// `outdated` (an older version local: plant ID v1 before v2 arrives);
+/// `outdated` (an older version local: plant ID v1 before v2 arrives),
+/// `unreadable` (downloaded, its files don't open; `downloading:1` is
+/// downloaded and being made ready);
 /// every other pack is not installed. Presets for screenshots: `mixed`
 /// (core packs arriving/updating — plant ID at 83 %), `settled` (every core
 /// pack here: the folded summary row; extras in their other states).
@@ -1767,6 +1834,8 @@ nonisolated struct FakePacks: Sendable {
     var updates: [Pack: Double] = [:]
     /// Packs local in an older version (`outdated`: plant ID v1).
     var outdated: Set<Pack> = []
+    /// Packs local whose files don't open (`unreadable`).
+    var unreadable: Set<Pack> { Set(states.filter { $0.value.isUnreadable }.keys) }
     var directory: URL?
     var seconds: Double
 
@@ -1781,6 +1850,7 @@ nonisolated struct FakePacks: Sendable {
             let value = pair.count > 1 ? pair[1] : "installed"
             switch value {
             case "paused": states[pack] = .paused
+            case "unreadable": states[pack] = .failed(PackStore.unreadable)
             case "unpublished": states[pack] = .unpublished
             case "failed": states[pack] = .failed(PackStore.unfinished)
             case "outdated": outdated.insert(pack)   // an older version local (plant ID v1)
@@ -1816,9 +1886,11 @@ nonisolated struct FakePacks: Sendable {
     func system() -> FakePackSystem {
         var downloading: [Pack: Double] = [:]
         for (pack, state) in states { if case let .downloading(f) = state { downloading[pack] = f ?? 0 } }
-        return FakePackSystem(installed: Set(states.filter { $0.value == .installed }.keys), downloading: downloading,
-                              unpublished: Set(states.filter { $0.value == .unpublished }.keys),
-                              outdated: outdated, seconds: seconds, directory: directory, returnDelay: 0)
+        let system = FakePackSystem(installed: Set(states.filter { $0.value == .installed }.keys).union(unreadable), downloading: downloading,
+                                    unpublished: Set(states.filter { $0.value == .unpublished }.keys),
+                                    outdated: outdated, seconds: seconds, directory: directory, returnDelay: 0)
+        for pack in unreadable { system.setUnreadable(pack, true) }
+        return system
     }
 }
 

@@ -202,6 +202,8 @@ struct PlantIDFraming: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("plant-id-checking")
+            } else if PlantIDGettingReady.shows(session) {
+                PlantIDGettingReady()
             } else if let failed = session.prepareFailed {
                 Label(failed, systemImage: "exclamationmark.triangle")
                     .font(.footnote)

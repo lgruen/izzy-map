@@ -152,6 +152,11 @@ nonisolated enum PackRowStatus: Equatable, Sendable {
     case queued(Int)
     /// The system is fetching it (nil until the first progress report).
     case downloading(Double?)
+    /// Downloaded; being unpacked, copied or prepared for its first use.
+    case finishing
+    /// Downloaded, but its files don't open for now: Try Again looks again,
+    /// nothing is downloaded.
+    case unreadable
     /// The download stands still; Resume asks for it again.
     case paused(PauseReason)
     /// The last attempt failed; a tap tries again.
@@ -172,9 +177,9 @@ nonisolated enum PackRowStatus: Equatable, Sendable {
         }
         switch state {
         case .installed: return update.map { .updating($0) } ?? .onDevice
-        case let .downloading(f): return .downloading(f)
+        case let .downloading(f): return state.isFinishing ? .finishing : .downloading(f)
         case .paused: return .paused(online ? .system : .offline)
-        case .failed: return canFetch ? .failed : .unavailable
+        case .failed: return !canFetch ? .unavailable : state.isUnreadable ? .unreadable : .failed
         case .unpublished: return .unpublished
         case .notInstalled:
             guard resolved else { return .checking }
@@ -191,7 +196,7 @@ nonisolated enum PackRowStatus: Equatable, Sendable {
     /// (Stop removes what has arrived). An update is not: the pack is here.
     var isBusy: Bool {
         switch self {
-        case .downloading, .paused, .queued: true
+        case .downloading, .finishing, .paused, .queued: true
         default: false
         }
     }
@@ -205,7 +210,7 @@ nonisolated enum PackRowStatus: Equatable, Sendable {
     var progress: Double? {
         switch self {
         case let .downloading(f): f
-        case let .updating(f): f
+        case let .updating(f): PackState.isDone(f) ? nil : f
         default: nil
         }
     }
@@ -216,7 +221,7 @@ nonisolated enum PackRowStatus: Equatable, Sendable {
     var symbol: String? {
         switch self {
         case .onDevice, .updating: StateSymbol.onDevice
-        case .failed, .unusable: StateSymbol.failed
+        case .failed, .unreadable, .unusable: StateSymbol.failed
         case .paused(.offline): StateSymbol.offline
         default: nil
         }
@@ -230,7 +235,12 @@ nonisolated enum PackRowStatus: Equatable, Sendable {
         case .checking: return "Checking…"
         case .unusable(.incomplete): return "Didn’t download correctly · \(size)"
         case .unusable(.blocked): return "Can’t be opened · \(size)"
+        case .unusable(.noSpace): return "Needs more free space · \(size)"
+        case .finishing: return "Downloaded, getting ready · \(size)"
+        case .unreadable: return "Can’t be opened yet · \(size)"
         case .onDevice: return "On this \(device) · \(size)"
+        case let .updating(f) where PackState.isDone(f):
+            return "On this \(device) · finishing the update"
         case let .updating(f):
             return "On this \(device) · updating\u{00A0}\(StorageText.percent(f))"
         case .get: return size

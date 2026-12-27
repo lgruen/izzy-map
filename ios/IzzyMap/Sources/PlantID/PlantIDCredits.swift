@@ -67,8 +67,8 @@ nonisolated struct PlantIDRefCredits: Decodable, Sendable {
     var licences: [String: Int]
     var sources: [String: Int]
 
-    static func load(_ dir: URL) -> PlantIDRefCredits? {
-        try? JSONDecoder().decode(PlantIDRefCredits.self, from: Data(contentsOf: dir.appending(path: "credits.json")))
+    static func load(_ photos: RefPhotoSource) -> PlantIDRefCredits? {
+        try? JSONDecoder().decode(PlantIDRefCredits.self, from: photos.data("credits.json"))
     }
 }
 
@@ -215,8 +215,8 @@ struct PlantIDCreditsView: View {
         .navigationTitle("Model & Training Photos")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: "Find an observer")
-        .task(id: refPhotos.folder) {
-            guard let dir = refPhotos.folder else { refCredits = nil; return }
+        .task(id: refPhotos.source) {
+            guard let dir = refPhotos.source else { refCredits = nil; return }
             refCredits = await Task.detached(priority: .utility) { PlantIDRefCredits.load(dir) }.value
         }
         // again when the model turns up (opened before the packs were looked up)
@@ -240,7 +240,7 @@ struct PlantIDCreditsView: View {
 
     private var refText: String {
         let count = refCredits.map { "\($0.photos.formatted()) photos by \($0.authors.formatted()) photographers" } ?? "One photo per species"
-        let arrival = refPhotos.folder == nil ? " They haven’t downloaded yet." : ""
+        let arrival = refPhotos.source == nil ? " They haven’t downloaded yet." : ""
         return "\(count) show what each suggestion looks like. They come from the iNaturalist Open Dataset, the Atlas of Living Australia (including the Australian Plant Image Index, Australian National Botanic Gardens) and Wikimedia Commons. Each photo is © its creator under the licence shown with it. Some species have a photo of a herbarium specimen or a hand-held sprig instead of one taken in the field. These are labelled.\(arrival)"
     }
 

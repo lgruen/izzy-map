@@ -115,6 +115,12 @@ struct PackIntegrityTests {
         #expect(PackIntegrity.encoderMatchesRecord(dir, manifest: manifest) == false)
     }
 
+    /// The encoder's list names files the app creates: never outside its folder.
+    @Test func listedPathsStayInsideTheFolder() {
+        for ok in ["metadata.json", "main-h17p-delegates/MPSGraph/x.mpsgraph", "a..b/c", ".hidden"] { #expect(PackIntegrity.isInside(ok), "\(ok)") }
+        for bad in ["", "/etc/passwd", "../x", "a/../../x", "a/..", "a//b", "a/", "./a", ".", "a\0b"] { #expect(!PackIntegrity.isInside(bad), "\(bad)") }
+    }
+
     @Test func refPhotosSampleSizes() throws {
         let dir = try tempDir()
         var photos: [String: Any] = [:]

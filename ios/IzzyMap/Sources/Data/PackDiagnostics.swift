@@ -38,11 +38,9 @@ enum PackDiagnostics {
         }
         if let dir = PlantIDRefPhotos.locate(packs: store) {
             let index = await Task.detached {
-                try? JSONDecoder().decode(PlantIDRefIndex.self, from: Data(contentsOf: dir.appending(path: RefPhotoFiles.index)))
+                try? JSONDecoder().decode(PlantIDRefIndex.self, from: dir.data(RefPhotoFiles.index))
             }.value
-            let modified = (try? dir.appending(path: RefPhotoFiles.index).resourceValues(forKeys: [.contentModificationDateKey]))?
-                .contentModificationDate.map { $0.formatted(.iso8601.year().month().day()) }
-            lines.append("reference photos: \(index.map { "\($0.photos.count.formatted()) species with a photo · built \($0.built ?? modified ?? "?")" } ?? "index.json unreadable") · \(dir.path(percentEncoded: false))")
+            lines.append("reference photos: \(index.map { "\($0.photos.count.formatted()) species with a photo · built \($0.built ?? "?")" } ?? "index.json unreadable")")
         } else {
             lines.append("reference photos: none")
         }
@@ -59,14 +57,18 @@ enum PackDiagnostics {
             if let size = store.downloadSizes[pack] { head += " · download \(StorageText.size(size))" }
             switch store.unusable[pack] {
             case let .incomplete(why)?: head += " · UNUSABLE: incomplete (\(why)); never removed by the app"
-            case .blocked?: head += " · UNUSABLE: iOS refuses its file lookups (url(for:) throws)"
+            case .blocked?: head += " · UNUSABLE: no way to its files works"
+            case let .noSpace(short)?: head += " · UNUSABLE: needs a copy, \(StorageText.size(Int(short))) short of the space for it"
             case nil: break
             }
+            if store.copying == pack { head += " · copying its files" }
             lines.append(head)
+            let access = store.lastFound?.access[pack]
+            if let access { lines.append(contentsOf: accessLines(access, took: store.lastFound?.took[pack])) }
             var report = store.integrity[pack]
             if report == nil, store.lastFound?.installed.contains(pack) == true { report = await store.checkIntegrityNow(pack) }
             if let report { lines.append(contentsOf: integrityLines(report)) }
-            let systemInfo = system ? await systemLines(pack) : nil
+            let systemInfo = system ? await systemLines(pack, access) : nil
             for error in store.errorLog[pack] ?? [] {
                 let stale = staleness(of: error, state: store.state(pack), system: systemInfo?.status, lastSync: store.lastSync)
                 lines.append("  error \(error.date.formatted(date: .omitted, time: .standard)) \(error.stage): \(error.text)\(stale)")
@@ -117,9 +119,27 @@ enum PackDiagnostics {
         return ""
     }
 
-    /// What Background Assets says about one pack, and where each of its
-    /// files resolves.
-    @concurrent nonisolated private static func systemLines(_ pack: Pack) async -> (status: PackSystemStatus, lines: [String]) {
+    /// How the pack's files were reached at the last look (`PackFiles`).
+    private static func accessLines(_ access: PackAccess, took: Duration?) -> [String] {
+        var line = "  files by: \(access.route?.rawValue ?? "no way worked")"
+        if access.route == .clone || access.route == .copy { line += access.reused ? " (made earlier)" : " (made now)" }
+        if access.isOlder { line += " · OF AN EARLIER VERSION: this one can't be reached yet" }
+        if let took { line += " · looked up in \(took.formatted(.units(allowed: [.seconds, .milliseconds], width: .abbreviated)))" }
+        var out = [line]
+        if let folder = access.folder {
+            out.append("    our folder: \(StorageText.size(Int(access.bytes)))\(access.route == .clone ? " (shares its space with the system's files)" : "") · \(folder.path(percentEncoded: false))")
+        }
+        if let error = access.openError { out.append("    descriptor(for:) threw \(error)") }
+        if let e = access.cloneErrno { out.append("    clone failed: errno \(e) (\(String(cString: strerror(e))))") }
+        if let error = access.urlError { out.append("    url(for:) threw \(error)") }
+        if let e = access.copyErrno { out.append("    copy failed: errno \(e) (\(String(cString: strerror(e))))") }
+        return out
+    }
+
+    /// What Background Assets says about one pack, and whether each of its
+    /// files opens. `url(for:)` is not called here: it writes into the pack's
+    /// folder and stages what it is asked for (all 18,000 reference photos).
+    @concurrent nonisolated private static func systemLines(_ pack: Pack, _ access: PackAccess?) async -> (status: PackSystemStatus, lines: [String]) {
         let manager = AssetPackManager.shared
         var out: [String] = []
         let local = manager.assetPackIsAvailableLocally(withID: pack.rawValue)
@@ -130,55 +150,34 @@ enum PackDiagnostics {
         }
         out.append(line)
         let summary = PackSystemStatus(downloading: status.contains(.downloading), downloaded: status.contains(.downloaded), raw: UInt(status.rawValue))
-        var paths = pack.archives.map(\.fileName)
-        paths += pack.otherFiles
-        var deniedProbed = false
-        for path in paths {
-            let isDir = path.hasSuffix("/")
-            let name = isDir ? String(path.dropLast()) : path
-            let url: URL
-            do {
-                url = try manager.url(for: FilePath(name))
-            } catch {
-                out.append("  \(path): url(for:) threw \(error)")
-                if !deniedProbed, !isDir {
-                    deniedProbed = true
-                    out += deniedLines(error, file: name, pack: pack, manager: manager)
-                }
-                continue
-            }
-            out.append("  \(path) → \(url.path(percentEncoded: false))")
-            out.append("    \(probe(url))")
-            if !isDir, (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) == nil {
-                // the other two access paths, for comparison
-                let viaContents = (try? manager.contents(at: FilePath(name), searchingInAssetPackWithID: pack.rawValue)).map { "\($0.count) bytes" }
-                out.append("    contents(at:): \(viaContents ?? "failed")")
-            }
-            if isDir {
-                for (rel, size) in listing(url).prefix(20) { out.append("    · \(rel) \(size)") }
-            }
-        }
+        guard local else { return (summary, out) }
+        let paths = (pack.archives.map(\.fileName) + pack.otherFiles).filter { !$0.hasSuffix("/") }
+        for path in paths { out.append("  \(path): \(descriptorFacts(path, pack: pack, manager: manager))") }
+        if let error = access?.urlError, let file = paths.first { out += deniedLines(error, file: file) }
         return (summary, out)
     }
 
-    /// When `url(for:)` throws (2026-11-08, iPhone: "no permission to save
-    /// Staged Subpaths.plist" for every downloaded pack, surviving a
-    /// reboot): what the folder it wanted to write looks like from the app
-    /// — owner, mode, flags, ACL, listable, writable — and whether the
-    /// other access path, `descriptor(for:)`, still opens the file.
-    nonisolated private static func deniedLines(_ error: any Error, file: String, pack: Pack, manager: AssetPackManager) -> [String] {
-        var out: [String] = []
+    /// `descriptor(for:)` on one file: its size, number, date and path.
+    nonisolated private static func descriptorFacts(_ file: String, pack: Pack, manager: AssetPackManager) -> String {
         do {
             let fd = try manager.descriptor(for: FilePath(file), searchingInAssetPackWithID: pack.rawValue)
+            defer { try? fd.close() }
             var st = stat()
             let r = fstat(fd.rawValue, &st)
             var buf = [CChar](repeating: 0, count: Int(MAXPATHLEN))
             let p = fcntl(fd.rawValue, F_GETPATH, &buf) == 0 ? String(cString: buf) : "?"
-            out.append("    descriptor(for:): ok · \(r == 0 ? "\(st.st_size) bytes" : "fstat errno \(errno)") · \(p)")
-            try? fd.close()
+            return "descriptor(for:) ok · \(r == 0 ? "\(st.st_size) bytes · inode \(st.st_ino) · device \(st.st_dev)" : "fstat errno \(errno)") · \(p)"
         } catch {
-            out.append("    descriptor(for:) threw \(error)")
+            return "descriptor(for:) threw \(error)"
         }
+    }
+
+    /// When `url(for:)` threw (2026-11-08 and 2026-12-28, iPhones: "no
+    /// permission to save Staged Subpaths.plist" for every downloaded pack,
+    /// surviving a reboot): what the folder it wanted to write looks like from the app
+    /// — owner, mode, flags, ACL, listable, writable.
+    nonisolated private static func deniedLines(_ error: any Error, file: String) -> [String] {
+        var out: [String] = []
         let ns = error as NSError
         guard let plist = (ns.userInfo[NSURLErrorKey] as? URL) ?? (ns.userInfo["NSURL"] as? URL) else { return out }
         let folder = plist.deletingLastPathComponent()
@@ -226,32 +225,6 @@ enum PackDiagnostics {
         }
         line += " · me uid \(getuid())"
         return line
-    }
-
-    nonisolated private static func probe(_ url: URL) -> String {
-        let fm = FileManager.default
-        var isDir: ObjCBool = false
-        let path = url.path(percentEncoded: false)
-        guard fm.fileExists(atPath: path, isDirectory: &isDir) else { return "missing" }
-        if isDir.boolValue {
-            let total = listing(url).reduce(0) { $0 + $1.1 }
-            return "directory · \(StorageText.size(total)) · readable \(fm.isReadableFile(atPath: path))"
-        }
-        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? -1
-        return "file · \(size) bytes · readable \(fm.isReadableFile(atPath: path))"
-    }
-
-    nonisolated private static func listing(_ dir: URL) -> [(String, Int)] {
-        guard let e = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey]) else { return [] }
-        var out: [(String, Int)] = []
-        let base = dir.standardizedFileURL.path(percentEncoded: false)
-        for case let url as URL in e {
-            let v = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
-            guard v?.isRegularFile == true else { continue }
-            let rel = url.standardizedFileURL.path(percentEncoded: false).replacingOccurrences(of: base, with: "")
-            out.append((rel, v?.fileSize ?? 0))
-        }
-        return out.sorted { $0.0 < $1.0 }
     }
 
     @available(iOS 26, *)

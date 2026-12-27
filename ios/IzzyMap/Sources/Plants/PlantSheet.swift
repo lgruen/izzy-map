@@ -231,7 +231,7 @@ struct PlantSheet: View {
         }
         guard let ref else { return [] }
         return [ViewerPhoto(
-            id: ref.url.absoluteString,
+            id: ref.file,
             caption: refCaption(ref),
             quick: { nil },
             // the plate's decode (cached) if the big one doesn't come

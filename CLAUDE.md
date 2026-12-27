@@ -813,26 +813,33 @@ milestones, map-proof results); the design brief and language is
   27.3), so a first load checks free space (model + 250 MB) and SHA-256
   first. No Core AI in the simulator: use `-plantIDFake` there, and
   `pipeline/plantid/coreai_check.py` for the real encoder on the Mac.
+- **`url(for:)` can stop working for every pack at once; the files are
+  reached without it** (`Data/PackFiles.swift`, NATIVE_PLAN "File access").
+  Twice it began to throw for ALL packs ("no permission to save Staged
+  Subpaths.plist" in each pack's folder, NSCocoaError 513 / EPERM):
+  2026-11-08 (iPhone 16e, iOS 27.2, build 16), across restarts until a
+  reinstall, and 2026-12-28 (Leo's iPhone, 27.3, build 30), right after a
+  newly downloaded pack finished. We first blamed the automatic repair's
+  `remove(assetPackWithID:)`; the second time nothing had been removed, so
+  that is not the (only) trigger. The cause inside iOS is UNKNOWN.
+  `descriptor(for:)` opened every file at full size both times. So: clone
+  from the descriptor into our container, else `url(for:)`, else a copy.
+  Unknown until a device says so: whether iOS allows the clone (Diagnostics:
+  "files by: clone / url(for:) / copy" and the errno, per pack). Never call
+  `url(for:)` for a check or a report: it writes into the pack's folder and
+  copies what it is asked for (Diagnostics used to stage all 18,000
+  reference photos). `PackStore.unusable` = `.blocked` only when every way
+  fails, `.noSpace` when only a copy is left and doesn't fit.
 - **Never remove a downloaded pack from code — only her tap does**
-  (2026-11-08, iPhone 16e, iOS 27.2, build 16): the automatic repair
-  (integrity damage → `remove(assetPackWithID:)` → request again) acted
-  on a FALSE "missing photo" and right after, `url(for:)` threw for EVERY
-  pack ("no permission to save Staged Subpaths.plist" in each pack's
-  folder, NSCocoaError 513 / EPERM), surviving reboots; `descriptor(for:)`
-  still opened every file at full size; only a reinstall fixed it. Why the
-  photo looked missing: iOS 27's `url(for:)` STAGES each requested path
-  into the shared `Library/Caches/<bundle>/Staging/Unlocalized/` and logs
-  it in the pack's `Staged Subpaths.plist`, so a folder from `url(for:)`
-  holds only what was asked for so far — never infer a file's absence from
-  its siblings; to read many files beside each other, look up the FOLDER
-  (`url(for: "refphotos")` stages all of it — the reference photos showed
-  "Couldn't show the photo" until build 19 did). The app may only read the daemon's real pack folders by
-  traversal (`--x`): no listing, no direct open. Now: damage (positive
-  evidence only) or refused lookups = `PackStore.unusable` — hidden from
-  MapLibre/Core AI, never re-requested, Storage says "Incomplete" / "iOS
-  won't open it" and names the fix (reinstall; an on-demand map: Remove +
-  Get by hand). Diagnostics probes a refused folder (owner, mode, flags,
-  ACL, `descriptor(for:)`).
+  (2026-11-08): the automatic repair acted on a FALSE "missing photo". A
+  photo that can't be read is never evidence of damage; only a file shorter
+  than recorded is. Damaged packs are hidden from MapLibre/Core AI, never
+  re-requested; Storage names the fix (reinstall; an on-demand map: Remove +
+  Get by hand).
+- **"100 %" is not "here"**: between the last byte and the first open iOS
+  unpacks the pack (and we may copy it). `PackState.isFinishing` (≥ 0.995, or
+  finished) says "getting ready"; `isUnreadable` (downloaded, doesn't open
+  for now) offers Try Again (`openAgain`: another look, no download).
 - **MapLibre Native picks a raster tile level by ROUNDING**
   (`util::coveringZoomLevel`: round(zoom + log2(512/tileSize))), so with
   the tiles' real 256 px size the coarser level is shown magnified up to
@@ -1194,6 +1201,12 @@ tree data sheets are fetched by the device straight from their publishers
 
 ## Status log
 
+- 2026-12-28: Packs open without `url(for:)`, after it threw for every pack
+  on Leo's iPhone (see Native gotchas): `PackFiles` clones, else asks for the
+  URL, else copies; reference photos are opened one by one (the launch
+  lookup took 12.2 s, 11.8 s of it staging their folder). Finished downloads
+  say "getting ready" instead of "100 %". NOT yet verified on an iPhone:
+  whether the clone is allowed, how long lookup and copy take.
 - 2026-12-27: Plant ID's encoder moved from Core ML to Core AI, compiled
   ahead of time per chip in packs of its own (`encoder-h17p/h18p/h19p`), to
   cut load times Leo saw as minutes on the 16e (README "Load time"). No

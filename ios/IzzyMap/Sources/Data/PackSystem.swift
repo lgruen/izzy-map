@@ -9,7 +9,10 @@ import os
 /// tests, and the DEBUG `-fakePacks` store the UI tests and screenshots use).
 /// Packs are named by ID: `AssetPack` values can't be made outside the
 /// framework, and the store never needs one.
-nonisolated protocol PackSystem: AnyObject, Sendable {
+nonisolated protocol PackSystem: PackFileSource, AnyObject {
+    /// The app's own clones of the packs' files (nil: a fake that serves a
+    /// folder in place).
+    var files: PackFiles? { get }
     /// Every download event, for every pack (one subscriber: the store).
     func events() async -> AsyncStream<PackSystemEvent>
     /// The server's packs (iOS 27 `manifest`).
@@ -22,10 +25,8 @@ nonisolated protocol PackSystem: AnyObject, Sendable {
     func remove(_ id: String) async throws
     /// `localStatus` (no server round trip).
     func localStatus(_ id: String) async -> PackSystemStatus
-    /// Which packs are local and where each file resolves NOW — synchronous
-    /// file-system work: call it off the main thread. Never cached across
-    /// launches (`url(for:)`'s URL must not outlive the process; iOS 27
-    /// moved the files from `Staging/` to `Staging/Unlocalized/`).
+    /// Which packs are local and where each file is NOW (`PackFiles`) —
+    /// synchronous file-system work: call it off the main thread.
     func resolve() -> PackResolution
 }
 
@@ -68,12 +69,16 @@ nonisolated struct PackResolution: Sendable {
     /// The folder holding each installed pack's other files (plant ID,
     /// reference photos) — what the integrity check reads.
     var folders: [Pack: URL] = [:]
-    /// Local, but the system refused to hand out its files: `url(for:)`
-    /// THREW (it returns a URL even for a missing file). Seen 2026-11-08
-    /// on an iPhone after a repair removed a pack: "no permission to save
-    /// Staged Subpaths.plist" for every pack, surviving reboots, while
-    /// `descriptor(for:)` still opened every file at its full size.
+    /// Local, but no way to its files works (`PackFiles`).
     var blocked: Set<Pack> = []
+    /// Local, and only a plain copy is left to try (`PackFiles.copy`).
+    var needsCopy: Set<Pack> = []
+    /// The same, with this many bytes too few free for the copy.
+    var noSpace: [Pack: Int64] = [:]
+    /// The reference photos, when their index opens.
+    var refPhotos: RefPhotoSource?
+    /// How each local pack was reached (Diagnostics, Storage).
+    var access: [Pack: PackAccess] = [:]
     /// How long each local pack's lookup took (Diagnostics: a slow launch).
     var took: [Pack: Duration] = [:]
 }
@@ -143,121 +148,28 @@ nonisolated final class ApplePackSystem: PackSystem {
         return PackSystemStatus(downloading: s.contains(.downloading), downloaded: s.contains(.downloaded), raw: UInt(s.rawValue))
     }
 
-    /// Which packs are local, and the file URL of each of their archives.
-    /// `url(for:)` is the documented way to get a path for code that opens
-    /// files itself (MapLibre's `pmtiles://file://`); its URL must not be
-    /// persisted beyond this process. A pack counts as installed only when
-    /// every one of its archives is readable.
-    func resolve() -> PackResolution {
-        let manager = AssetPackManager.shared
-        let fileManager = FileManager.default
-        var archives: [Archive: URL] = [:]
-        var installed: Set<Pack> = []
-        var systemLocal: Set<Pack> = []
-        var outdated: Set<Pack> = []
-        var plantID: URL?
-        var folders: [Pack: URL] = [:]
-        var blocked: Set<Pack> = []
-        var took: [Pack: Duration] = [:]
-        for pack in Pack.allCases {
-            let start = ContinuousClock.now
-            guard manager.assetPackIsAvailableLocally(withID: pack.rawValue) else { continue }
-            defer { took[pack] = start.duration(to: .now) }
-            systemLocal.insert(pack)
-            var found: [Archive: URL] = [:]
-            var refused = false
-            for archive in pack.archives {
-                let url: URL?
-                do { url = try manager.url(for: FilePath(archive.fileName)) } catch {
-                    url = nil
-                    refused = true
-                    Self.logger.error("\(pack.rawValue, privacy: .public)/\(archive.fileName, privacy: .public): url(for:) threw \(String(describing: error), privacy: .public)")
-                }
-                let readable = url.map { fileManager.isReadableFile(atPath: $0.path(percentEncoded: false)) } ?? false
-                Self.logger.debug("\(pack.rawValue, privacy: .public)/\(archive.fileName, privacy: .public): \(url?.path(percentEncoded: false) ?? "no URL", privacy: .public) readable=\(readable)")
-                if let url, readable { found[archive] = url }
-            }
-            guard found.count == pack.archives.count else {
-                if refused { blocked.insert(pack) }
-                continue
-            }
-            var folder = Self.otherFilesFolder(pack, manager: manager, fileManager: fileManager, refused: &refused)
-            // the whole folder: iOS stages only the paths asked for
-            if folder != nil, pack.isEncoder { folder = Self.lookUp(pack.rawValue, manager: manager, refused: &refused) }
-            guard pack.otherFiles.isEmpty || folder != nil else {
-                // an older version lacks the marker file; a refused lookup says nothing
-                if pack == .plantid, !refused,
-                   !Self.readable(PlantIDFiles.currentMarker, manager: manager, fileManager: fileManager, refused: &refused), !refused {
-                    Self.logger.notice("plantid: local without \(PlantIDFiles.currentMarker, privacy: .public) — an older version")
-                    outdated.insert(pack)
-                }
-                if refused { blocked.insert(pack) }
-                continue
-            }
-            archives.merge(found) { a, _ in a }
-            installed.insert(pack)
-            if pack == .plantid { plantID = folder }
-            if let folder { folders[pack] = folder }
-        }
-        return PackResolution(location: DataLocation(origin: .assetPacks, archives: archives), installed: installed,
-                              systemLocal: systemLocal, plantID: plantID, outdated: outdated, folders: folders, blocked: blocked, took: took)
+    // MARK: Files
+
+    let files: PackFiles? = PackFiles()
+
+    func resolve() -> PackResolution { files!.resolve(self) }
+
+    func isLocal(_ pack: Pack) -> Bool { AssetPackManager.shared.assetPackIsAvailableLocally(withID: pack.rawValue) }
+
+    func localVersion(_ pack: Pack) -> Int? {
+        guard #available(iOS 27.2, *) else { return nil }
+        return try? AssetPackManager.shared.localVersion(ofAssetPackWithID: pack.rawValue)
     }
 
-    /// `url(for:)`, noting in `refused` when it throws.
-    private static func lookUp(_ path: String, manager: AssetPackManager, refused: inout Bool) -> URL? {
-        do { return try manager.url(for: FilePath(path)) } catch {
-            refused = true
-            return nil
+    func open(_ path: String, in pack: Pack) throws -> Int32 {
+        do {
+            return try AssetPackManager.shared.descriptor(for: FilePath(path), searchingInAssetPackWithID: pack.rawValue).rawValue
+        } catch ManagedBackgroundAssetsError.fileNotFound {
+            throw PackFileError.notFound(path)
         }
     }
 
-    private static func readable(_ path: String, manager: AssetPackManager, fileManager: FileManager, refused: inout Bool) -> Bool {
-        guard let url = lookUp(path, manager: manager, refused: &refused) else { return false }
-        return fileManager.isReadableFile(atPath: url.path(percentEncoded: false))
-    }
-
-    /// The one folder holding all of a pack's `otherFiles`, when every one
-    /// is there (files readable, directories present). `url(for:)` may not
-    /// resolve a directory, so a directory is also looked for beside the
-    /// pack's files.
-    private static func otherFilesFolder(_ pack: Pack, manager: AssetPackManager, fileManager: FileManager, refused: inout Bool) -> URL? {
-        guard !pack.otherFiles.isEmpty else { return nil }
-        var folder: URL?
-        for path in pack.otherFiles where !path.hasSuffix("/") {
-            guard let url = lookUp(path, manager: manager, refused: &refused),
-                  fileManager.isReadableFile(atPath: url.path(percentEncoded: false))
-            else {
-                logger.debug("\(pack.rawValue, privacy: .public)/\(path, privacy: .public): not readable")
-                return nil
-            }
-            let parent = url.deletingLastPathComponent().standardizedFileURL
-            if let folder, folder != parent {
-                logger.fault("\(pack.rawValue, privacy: .public): files in two folders (\(folder.path(percentEncoded: false), privacy: .public), \(parent.path(percentEncoded: false), privacy: .public))")
-                return nil
-            }
-            folder = parent
-        }
-        // a directory holding one of the listed files is checked through it
-        for path in pack.otherFiles where path.hasSuffix("/")
-            && !pack.otherFiles.contains(where: { !$0.hasSuffix("/") && $0.hasPrefix(path) }) {
-            let name = String(path.dropLast())
-            let leaf = String(name.split(separator: "/").last ?? Substring(name))
-            // a directory may not resolve at all: its lookup failing is no refusal
-            var ignored = false
-            let candidates = [lookUp(name, manager: manager, refused: &ignored), folder?.appending(path: leaf, directoryHint: .isDirectory)]
-            let found = candidates.compactMap { $0 }.first { url in
-                var isDir: ObjCBool = false
-                return fileManager.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isDir) && isDir.boolValue
-            }
-            guard let found, found.deletingLastPathComponent().standardizedFileURL == folder ?? found.deletingLastPathComponent().standardizedFileURL else {
-                logger.debug("\(pack.rawValue, privacy: .public)/\(path, privacy: .public): no such folder")
-                return nil
-            }
-            folder = folder ?? found.deletingLastPathComponent().standardizedFileURL
-        }
-        logger.debug("\(pack.rawValue, privacy: .public): files in \(folder?.path(percentEncoded: false) ?? "?", privacy: .public)")
-        return folder
-    }
+    func url(for path: String) throws -> URL { try AssetPackManager.shared.url(for: FilePath(path)) }
 }
 
 #if DEBUG
@@ -286,6 +198,19 @@ nonisolated final class FakePackSystem: PackSystem {
         var throwsAfterInstalling: (any Error)?
     }
 
+    /// What the system's file calls do (with `files`).
+    nonisolated struct FileAccess: Sendable {
+        /// `descriptor(for:)` throws.
+        var opens = true
+        /// `url(for:)` throws, as on the iPhones of 2026-11-08 and 2026-12-28.
+        var urls = true
+        /// `fclonefileat` fails with this.
+        var cloneErrno: Int32 = 0
+        var copyErrno: Int32 = 0
+        var free: Int64? = nil
+        var versions: [Pack: Int] = [:]
+    }
+
     private struct Inner {
         var installed: Set<String> = []
         var downloading: [String: Double] = [:]
@@ -309,6 +234,13 @@ nonisolated final class FakePackSystem: PackSystem {
         var catalogueHangs = false
         var catalogueWaiters: [CheckedContinuation<Void, Never>] = []
         var subscriber: AsyncStream<PackSystemEvent>.Continuation?
+        /// The file calls (`PackFileSource`), scripted.
+        var access = FileAccess()
+        /// Paths `url(for:)` was asked for.
+        var urlCalls: [String] = []
+        /// Clones and copies made, by the file's last path component.
+        var clones: [String] = []
+        var copies: [String] = []
         /// Runs when a request "downloads" a pack (tests write its files).
         var onInstall: (@Sendable (String) -> Void)?
     }
@@ -320,9 +252,12 @@ nonisolated final class FakePackSystem: PackSystem {
     /// removed) — real calls answer a moment later, and the store must
     /// still not start the next one before.
     let returnDelay: Double
+    /// With it, `directory` is the system's own folder, out of the app's
+    /// reach but for the file calls; without, its files are used in place.
+    let files: PackFiles?
 
     init(installed: Set<Pack> = [], downloading: [Pack: Double] = [:], unpublished: Set<Pack> = [],
-         outdated: Set<Pack> = [], seconds: Double = 0.05, directory: URL? = nil, returnDelay: Double = 0.2) {
+         outdated: Set<Pack> = [], seconds: Double = 0.05, directory: URL? = nil, returnDelay: Double = 0.2, files: PackFiles? = nil) {
         var i = Inner()
         i.installed = Set(installed.map(\.rawValue)).union(outdated.map(\.rawValue))
         i.outdated = Set(outdated.map(\.rawValue))
@@ -332,6 +267,49 @@ nonisolated final class FakePackSystem: PackSystem {
         self.seconds = seconds
         self.directory = directory
         self.returnDelay = returnDelay
+        self.files = files
+    }
+
+    // the file calls
+    func setAccess(_ change: (inout FileAccess) -> Void) { inner.withLock { change(&$0.access) } }
+    var urlCalls: [String] { inner.withLock { $0.urlCalls } }
+    var clones: [String] { inner.withLock { $0.clones } }
+    var copies: [String] { inner.withLock { $0.copies } }
+
+    func isLocal(_ pack: Pack) -> Bool { inner.withLock { $0.installed.contains(pack.rawValue) } }
+    func localVersion(_ pack: Pack) -> Int? { inner.withLock { $0.access.versions[pack] ?? 1 } }
+    func freeBytes() -> Int64? { inner.withLock { $0.access.free } }
+
+    func open(_ path: String, in pack: Pack) throws -> Int32 {
+        guard let directory, inner.withLock({ $0.access.opens }) else { throw POSIXError(.EPERM) }
+        let fd = Darwin.open(directory.appending(path: path).path(percentEncoded: false), O_RDONLY)
+        guard fd >= 0 else { throw errno == ENOENT ? PackFileError.notFound(path) : POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        return fd
+    }
+
+    func url(for path: String) throws -> URL {
+        let allowed = inner.withLock { i in
+            i.urlCalls.append(path)
+            return i.access.urls
+        }
+        guard allowed, let directory else { throw CocoaError(.fileWriteNoPermission) }
+        return directory.appending(path: path)
+    }
+
+    func clone(_ fd: Int32, to path: String) -> Int32 {
+        let e = inner.withLock { i in
+            i.clones.append(String(path.split(separator: "/").last ?? ""))
+            return i.access.cloneErrno
+        }
+        return e != 0 ? e : PackFiles.cloneFile(fd, to: path)
+    }
+
+    func copy(_ fd: Int32, to path: String) -> Int32 {
+        let e = inner.withLock { i in
+            i.copies.append(String(path.split(separator: "/").last ?? ""))
+            return i.access.copyErrno
+        }
+        return e != 0 ? e : PackFiles.copyFile(fd, to: path)
     }
 
     // test controls and observations
@@ -543,6 +521,7 @@ nonisolated final class FakePackSystem: PackSystem {
     }
 
     func resolve() -> PackResolution {
+        if let files { return files.resolve(self) }
         let (installed, unreadable, old, refused) = inner.withLock { ($0.installed, $0.unreadable, $0.outdated, $0.refused) }
         let scanned = directory.map { DataLocator.scan(directory: $0) }
         var archives: [Archive: URL] = [:]
@@ -571,7 +550,8 @@ nonisolated final class FakePackSystem: PackSystem {
             }
         }
         return PackResolution(location: DataLocation(origin: .assetPacks, archives: archives), installed: have,
-                              systemLocal: local, plantID: folders[.plantid], outdated: outdated, folders: folders, blocked: blocked)
+                              systemLocal: local, plantID: folders[.plantid], outdated: outdated, folders: folders, blocked: blocked,
+                              refPhotos: folders[.refphotos].flatMap(RefPhotoSource.init(folder:)))
     }
 }
 #endif
