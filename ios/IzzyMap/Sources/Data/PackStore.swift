@@ -78,6 +78,8 @@ final class PackStore {
         /// asking, and the system has nothing: stale — asked for again.
         var staleAfter: Duration = .seconds(30)
         var pausedStaleAfter: Duration = .seconds(600)
+        /// An update the system isn't fetching is asked for at most this often.
+        var updateAgainAfter: Duration = .seconds(600)
         var pollInterval: Duration = .milliseconds(250)
         /// The continued-processing task hears from us at least this often.
         var heartbeat: Duration = .seconds(10)
@@ -425,6 +427,7 @@ final class PackStore {
         blockedCheckTask?.cancel()
         copyTask?.cancel()
         catalogueCall?.cancel()
+        updateCall?.cancel()
         for task in graceTasks { task.cancel() }
         runner?.cancel()
         queue = []
@@ -1538,6 +1541,45 @@ final class PackStore {
         await syncDownloads()
         await fetchMissingCore()
         runQueue()
+        await resumeStalledUpdate()
+    }
+
+    @ObservationIgnored private var updateCall: Task<Void, Never>?
+    @ObservationIgnored private var updateAsked: [Pack: ContinuousClock.Instant] = [:]
+
+    /// The system updates installed packs by itself, but one can stop part-way
+    /// and then nothing resumes it (an iPhone, iOS 27.3, 2026-12-28: "updating
+    /// 76 %" for good, local status out of date and not downloading). It is
+    /// asked for here, by one call at a time and only while no download is
+    /// requested. The version here keeps serving. Its row drops the old
+    /// percentage; the call's own progress brings it back. Not on mobile data:
+    /// that is for the system to decide.
+    private func resumeStalledUpdate() async {
+        guard let system, updateCall == nil, online, isActive, !Connectivity.shared.expensive else { return }
+        for pack in Pack.allCases where state(pack).isInstalled && quiet(pack, for: tuning.staleAfter) {
+            if let asked = updateAsked[pack], asked.duration(to: .now) < tuning.updateAgainAfter { continue }
+            let status = await system.localStatus(pack.rawValue)
+            guard status.outOfDate, !status.downloading else { continue }
+            guard updateCall == nil, callInFlight == nil, current == nil, queue.isEmpty else { return }
+            Self.logger.notice("\(pack.rawValue, privacy: .public): out of date and not downloading; asking for the update")
+            updateAsked[pack] = .now
+            updates[pack] = nil
+            catalogueLog.append("\(Date.now.formatted(date: .omitted, time: .standard)) \(pack.rawValue): update stopped, asked for again")
+            updateCall = Task { [weak self] in
+                var failure: (any Error)?
+                do { try await Self.update(pack, system) } catch { failure = error }
+                guard let self, !Task.isCancelled else { return }
+                self.updateCall = nil
+                self.updates[pack] = nil
+                if let failure { self.noteError(pack, failure, stage: "update") }
+                await self.refresh()
+            }
+            return
+        }
+    }
+
+    @concurrent nonisolated private static func update(_ pack: Pack, _ system: any PackSystem) async throws {
+        try await system.update(pack.rawValue)
     }
 
     /// "Local, but the files don't open" may be a move in progress (iOS 27
