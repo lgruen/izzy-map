@@ -107,6 +107,20 @@ nonisolated enum PlantIDFiles {
     ]
 }
 
+/// The encoder compiled ahead of time for one chip's Neural Engine, in a
+/// pack per chip (`encoder-<architecture>`, on demand;
+/// pipeline/plantid/compile_coreai.py). An experiment so far: only
+/// Diagnostics' benchmark fetches and runs it, so it has no row in Storage.
+/// Mirrors asset_packs.json (build_packs.py checks).
+nonisolated enum PlantIDPrecompiled {
+    /// h17p: iPhone 16e. h19p: iPhone 18 Pro (Max).
+    static let architectures = ["h17p", "h19p"]
+
+    static func pack(_ architecture: String) -> String { "encoder-\(architecture)" }
+    static func asset(_ architecture: String) -> String { "PlantEncoder-w8.\(architecture).aimodelc" }
+    static let manifest = "manifest.json"
+}
+
 /// The `refphotos` pack (prefetch): one reference photo per plant-ID class
 /// in a `refphotos/` folder with its `index.json` (file, licence,
 /// attribution; pipeline/plantid/build_refphotos_v2.py). Until it has

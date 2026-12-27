@@ -104,13 +104,14 @@ struct PackIntegrityTests {
         let dir = try tempDir()
         let file = dir.appending(path: "main.mlirb"), manifest = dir.appending(path: "pipeline.json")
         try Data("abc".utf8).write(to: file)
-        #expect(PackIntegrity.matchesRecordedHash(file, name: "main.mlirb", manifest: manifest) == nil)
+        #expect(PackIntegrity.encoderMatchesRecord(dir, manifest: manifest) == nil)
         let sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         try JSONSerialization.data(withJSONObject: ["encoder": ["files": ["main.mlirb": ["bytes": 3, "sha256": sha]]]]).write(to: manifest)
-        #expect(PackIntegrity.matchesRecordedHash(file, name: "main.mlirb", manifest: manifest) == true)
+        #expect(PackIntegrity.encoderMatchesRecord(dir, manifest: manifest) == true)
         try Data(count: 3).write(to: file)
-        #expect(PackIntegrity.matchesRecordedHash(file, name: "main.mlirb", manifest: manifest) == false)
-        #expect(PackIntegrity.matchesRecordedHash(file, name: "other", manifest: manifest) == nil)
+        #expect(PackIntegrity.encoderMatchesRecord(dir, manifest: manifest) == false)
+        try FileManager.default.removeItem(at: file)
+        #expect(PackIntegrity.encoderMatchesRecord(dir, manifest: manifest) == false)
     }
 
     @Test func refPhotosSampleSizes() throws {

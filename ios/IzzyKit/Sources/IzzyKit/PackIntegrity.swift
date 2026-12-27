@@ -153,15 +153,25 @@ public enum PackIntegrity {
         return Report(files: out)
     }
 
-    /// Whether the encoder's file `name` has the SHA-256 the pack's
-    /// pipeline.json records (`encoder.files`); nil: no record, or the file
-    /// can't be read. Reads the whole file.
-    public static func matchesRecordedHash(_ url: URL, name: String, manifest: URL) -> Bool? {
+    /// Whether every file `manifest` records for the encoder `asset` (its
+    /// `encoder.files`) is there with the recorded SHA-256; nil: nothing
+    /// recorded, or a file can't be read. Reads the whole model.
+    public static func encoderMatchesRecord(_ asset: URL, manifest: URL) -> Bool? {
         guard let data = try? Data(contentsOf: manifest),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let files = (json["encoder"] as? [String: Any])?["files"] as? [String: Any],
-              let want = (files[name] as? [String: Any])?["sha256"] as? String,
-              let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+              let files = (json["encoder"] as? [String: Any])?["files"] as? [String: [String: Any]], !files.isEmpty else { return nil }
+        for (name, entry) in files {
+            guard let want = entry["sha256"] as? String else { return nil }
+            let url = asset.appending(path: name)
+            if case .failure(.missing) = size(url) { return false }
+            guard let have = sha256(url) else { return nil }
+            if have != want { return false }
+        }
+        return true
+    }
+
+    private static func sha256(_ url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         var hash = SHA256()
         do {
@@ -171,7 +181,7 @@ public enum PackIntegrity {
                 return true
             }) {}
         } catch { return nil }
-        return hash.finalize().map { String(format: "%02x", $0) }.joined() == want
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     // MARK: Reference photos

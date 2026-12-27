@@ -17,11 +17,12 @@ nonisolated enum PlantIDFiles { static let encoderProgram = "main.mlirb" }
         func ms(_ t: ContinuousClock.Instant) -> Int { Int(t.duration(to: .now) / .milliseconds(1)) }
         let scorer = try PlantIDModel(directory: URL(filePath: a[2]))
         var encoder: (any PlantEncoding)!
-        PlantIDEncoder.forget()
+        await PlantIDEncoder.forget()
         for name in ["first load", "later load"] {
             let known = PlantIDEncoder.isPrepared(asset), t = ContinuousClock.now
             encoder = nil
-            encoder = try await PlantIDEncoder.load(asset, manifest: URL(filePath: a[2]).appending(path: "pipeline.json"))
+            encoder = try await PlantIDEncoder.load(asset, manifest: asset.pathExtension == "aimodelc"
+                ? asset.deletingLastPathComponent().appending(path: "manifest.json") : URL(filePath: a[2]).appending(path: "pipeline.json"))
             _ = try await encoder.embedding(PlantIDEncoder.blank)
             print("\(name): \(ms(t)) ms with a prediction (prepared before: \(known))")
         }

@@ -26,6 +26,26 @@ struct PackTests {
         #expect(Pack.allCases.filter(\.isRemovable).count == 9)
     }
 
+    /// Diagnostics' experiment: its packs stay out of Storage and the map.
+    @Test func precompiledEncodersAreNoPacksOfTheApp() {
+        #expect(PlantIDPrecompiled.architectures.allSatisfy { Pack(rawValue: PlantIDPrecompiled.pack($0)) == nil })
+        #expect(PlantIDPrecompiled.asset("h17p") == "PlantEncoder-w8.h17p.aimodelc")
+        #expect(PlantIDPrecompiledPack.architecture == nil)   // the simulator has no Core AI
+    }
+
+    /// Core AI may end the process while preparing: the next launch leaves
+    /// that model alone, a new one gets its try.
+    @Test func anUnfinishedPreparationIsNotRepeated() throws {
+        let defaults = try #require(UserDefaults(suiteName: "preparation-test"))
+        defaults.removePersistentDomain(forName: "preparation-test")
+        #expect(PlantIDPreparation.begin("a", defaults))
+        #expect(!PlantIDPreparation.begin("a", defaults))
+        #expect(PlantIDPreparation.begin("b", defaults))
+        PlantIDPreparation.end(defaults)
+        #expect(PlantIDPreparation.begin("b", defaults))
+        defaults.removePersistentDomain(forName: "preparation-test")
+    }
+
     @Test func fileNamesAreUniqueInTheSharedNamespace() {
         let names = Archive.allCases.map(\.fileName)
         #expect(Set(names).count == names.count)

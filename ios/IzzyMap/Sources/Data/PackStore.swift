@@ -965,6 +965,7 @@ final class PackStore {
     }
 
     private func queueDrained() {
+        prepareModel()
         guard current == nil, queue.isEmpty, let background, background.isRunning else { return }
         let all = run.packs.allSatisfy { state($0).isInstalled }
         background.end(success: all)
@@ -1067,6 +1068,15 @@ final class PackStore {
         }
         lastBeatValue = progressHigh
         updateBackground()
+    }
+
+    /// The plant-ID model made ready ahead of Identify, once nothing is
+    /// downloading (both need the disk).
+    private func prepareModel() {
+        guard mode == .assetPacks, isActive, current == nil, queue.isEmpty, updates.isEmpty,
+              !states.values.contains(where: { if case .downloading = $0 { true } else { false } }),
+              let dir = plantIDDirectory else { return }
+        PlantIDPreparation.modelIsHere(dir)
     }
 
     private func endRun() {
@@ -1306,6 +1316,7 @@ final class PackStore {
         if unusable != nowUnusable { unusable = nowUnusable }
         for pack in nowUnusable.keys { showUnusable(pack) }
         publish(found.location)
+        prepareModel()
         lastSync = .now
         if unreadable { scheduleRechecks() }
         if found.blocked.contains(where: { nowUnusable[$0] == nil }), isActive { scheduleBlockedCheck() }

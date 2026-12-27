@@ -39,44 +39,85 @@ nonisolated enum PlantIDEncoder {
         return need
     }
 
-    /// Before a first load: room for the prepared copy, and the program's
-    /// bytes as the pack's pipeline.json records them. A damaged program of
-    /// the right size also ends the process (sizes are checked before every
-    /// load; reading 0.6 GB is worth it only here).
+    /// Before a first load: room for the prepared copy, and the model's
+    /// bytes as its manifest records them. A damaged model of the right size
+    /// also ends the process (sizes are checked before every load; reading
+    /// 0.6 GB is worth it only here).
     static func checkBeforePreparing(_ url: URL, manifest: URL) throws {
-        let program = url.appending(path: PlantIDFiles.encoderProgram)
-        let bytes = (try? program.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
         // what is really free, not "for important usage": nothing promises
         // that the system purges in time for these writes
         let free = (try? URL(filePath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityKey]))?.volumeAvailableCapacity.map(Int64.init)
-        if let need = shortfall(modelBytes: bytes, free: free) { throw PlantIDFailure.noSpace(need) }
-        guard PackIntegrity.matchesRecordedHash(program, name: PlantIDFiles.encoderProgram, manifest: manifest) != false else {
-            throw PlantIDFailure.damaged("\(PlantIDFiles.encoderProgram) isn't what the pack records")
+        if let need = shortfall(modelBytes: folderBytes(url), free: free) { throw PlantIDFailure.noSpace(need) }
+        guard PackIntegrity.encoderMatchesRecord(url, manifest: manifest) == true else {
+            throw PlantIDFailure.damaged("the encoder isn't what the pack records")
         }
+    }
+
+    private static func folderBytes(_ url: URL) -> Int64 {
+        let files = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey])
+        return (files?.allObjects as? [URL] ?? []).reduce(0) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
     }
 
     #if canImport(CoreAI)
     private static let logger = Logger(subsystem: "org.gruenschloss.izzymap", category: "PlantID")
-    private static let options = SpecializationOptions(preferredComputeUnitKind: .gpu)
+
+    /// The portable model on the GPU; one compiled for this chip
+    /// (`PlantIDPrecompiled`) runs on the Neural Engine, which takes the
+    /// default options.
+    private static func options(_ url: URL) -> SpecializationOptions {
+        url.pathExtension == "aimodelc" ? .default : SpecializationOptions(preferredComputeUnitKind: .gpu)
+    }
+
+    /// Core AI's name for this device's chip.
+    static var architecture: String? { AIModel.deviceArchitectureName }
 
     /// The system holds this model ready for this device (else the next load
     /// prepares it first: a new model, or iOS was updated).
     static func isPrepared(_ url: URL) -> Bool {
-        (try? AIModelCache.default.model(for: url, options: options)) != nil
+        (try? AIModelCache.default.model(for: url, options: options(url))) != nil
     }
 
-    /// `manifest`: the pack's pipeline.json.
-    static func load(_ url: URL, manifest: URL) async throws -> any PlantEncoding {
-        do {
-            if !isPrepared(url) {
-                // `.persistent`: iOS never purges it for space, so Identify
-                // can't lose its model in the field. An earlier model's copy
-                // (~0.6 GB) therefore goes before this one is made
-                forget()
-                try checkBeforePreparing(url, manifest: manifest)
-                _ = try await AIModel.specialize(contentsOf: url, options: options, cache: .default, cachePolicy: .persistent)
+    /// Prepares the model for this device unless that is done. `manifest`:
+    /// the file recording its hashes.
+    static func prepare(_ url: URL, manifest: URL) async throws {
+        try await Turn.shared.take { try await prepareNow(url, manifest: manifest) }
+    }
+
+    private static func prepareNow(_ url: URL, manifest: URL) async throws {
+        guard !isPrepared(url) else { return }
+        // `.persistent`: iOS never purges it for space, so Identify can't
+        // lose its model in the field. An earlier model's copy (~0.6 GB)
+        // therefore goes before this one is made
+        forgetNow()
+        try checkBeforePreparing(url, manifest: manifest)
+        _ = try await AIModel.specialize(contentsOf: url, options: options(url), cache: .default, cachePolicy: .persistent)
+    }
+
+    /// Preparing, loading and forgetting take turns: a `deleteAll` between
+    /// preparing and loading would make the load prepare again, unchecked.
+    private actor Turn {
+        static let shared = Turn()
+        private var last: Task<Void, Never>?
+
+        func take<T: Sendable>(_ work: @escaping @Sendable () async throws -> T) async throws -> T {
+            let before = last
+            let task = Task.detached(priority: Task.currentPriority) {
+                await before?.value
+                return try await work()
             }
-            let model = try await AIModel(contentsOf: url, options: options)
+            last = Task.detached { _ = try? await task.value }
+            return try await task.value
+        }
+    }
+
+    static func load(_ url: URL, manifest: URL) async throws -> any PlantEncoding {
+        try await Turn.shared.take { try await loadNow(url, manifest: manifest) }
+    }
+
+    private static func loadNow(_ url: URL, manifest: URL) async throws -> any PlantEncoding {
+        do {
+            try await prepareNow(url, manifest: manifest)
+            let model = try await AIModel(contentsOf: url, options: options(url))
             guard let name = model.functionNames.first, let function = try model.loadFunction(named: name) else {
                 throw PlantIDFailure.model("no function in the encoder")
             }
@@ -88,7 +129,11 @@ nonisolated enum PlantIDEncoder {
 
     /// Forgets what the system prepared (Diagnostics' benchmark: the next
     /// load is a first one).
-    static func forget() {
+    static func forget() async {
+        try? await Turn.shared.take { forgetNow() }
+    }
+
+    private static func forgetNow() {
         do { try AIModelCache.default.deleteAll() } catch {
             logger.error("prepared models not deleted: \(String(describing: error), privacy: .public)")
         }
@@ -112,10 +157,12 @@ nonisolated enum PlantIDEncoder {
         }
     }
     #else
+    static var architecture: String? { nil }
     static func isPrepared(_ url: URL) -> Bool { true }
+    static func prepare(_ url: URL, manifest: URL) async throws {}
     static func load(_ url: URL, manifest: URL) async throws -> any PlantEncoding {
         throw PlantIDFailure.model("the simulator can’t run it")
     }
-    static func forget() {}
+    static func forget() async {}
     #endif
 }

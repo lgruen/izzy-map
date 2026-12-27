@@ -5,7 +5,8 @@ evaluated with (`build_ship.py embed --variant w8`). ~1.5 min for 200 photos. A 
 noted in ship/pipeline.json (`encoder.checked`); build_packs.py refuses an
 encoder without it.
 
-  uv run --with numpy --with pillow python3 -I pipeline/plantid/coreai_check.py [N]
+  uv run --with numpy --with pillow python3 -I pipeline/plantid/coreai_check.py [N] [compiled.aimodelc]
+  (an asset compiled for THIS Mac, compile_coreai.py --mac: measured, not noted)
 """
 import glob, json, os, subprocess, sys, tempfile
 
@@ -34,6 +35,7 @@ def tensor(path):
 
 def main():
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 200
+    asset = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else None
     part = np.load(sorted(glob.glob(os.path.join(SHIP, "eval", "coreml-w8", "part-*.npz")))[0])
     ids, emb = part["photo_id"], part["emb"].astype(np.float32)
     pick = np.linspace(0, len(ids) - 1, n).astype(int)
@@ -54,10 +56,10 @@ def main():
         np.stack([tensor(p) for p in paths]).tofile(os.path.join(tmp, "x.f32"))
         emb[pick].tofile(os.path.join(tmp, "want.f32"))
         r = subprocess.run([os.path.join(tmp, ".build", "release", "check"),
-                            os.path.join(SHIP, "encoder", "PlantEncoder-w8.aimodel"), SHIP,
+                            asset or os.path.join(SHIP, "encoder", "PlantEncoder-w8.aimodel"), SHIP,
                             os.path.join(tmp, "x.f32"), os.path.join(tmp, "want.f32")], stdout=subprocess.PIPE, text=True)
     print(r.stdout, end="")
-    if r.returncode == 0:
+    if r.returncode == 0 and not asset:
         path = os.path.join(SHIP, "pipeline.json")
         pipe = json.load(open(path))
         # the app's loader compared the program with this hash just now

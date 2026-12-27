@@ -33,7 +33,7 @@ enum PackDiagnostics {
             lines.append("plant ID model: \(id.map { "\($0.line)\($0.summary.map { " · \($0)" } ?? "")" } ?? "no pipeline.json model block")")
             lines.append("plant ID last load: \(PlantIDLoadLog.lastLine ?? "none recorded")")
             let first = await Task.detached { PlantIDLoadLog.isFirstLoad(dir) }.value
-            lines.append("plant ID prepared by the system: \(first ? "no" : "yes") (\(PlantIDEncoder.runtime))")
+            lines.append("plant ID prepared by the system: \(first ? "no" : "yes") (\(PlantIDEncoder.runtime)) · chip \(PlantIDEncoder.architecture ?? "?")\(PlantIDPrecompiledPack.isHere ? " · precompiled model on this device" : "")")
         }
         if let dir = PlantIDRefPhotos.locate(packs: store) {
             let index = await Task.detached {
@@ -299,7 +299,7 @@ struct PackDiagnosticsView: View {
             }
             #endif
             if case let .files(dir)? = PlantIDSession.source(packs: packs) {
-                PlantIDBenchmarkSection(dir: dir)
+                PlantIDBenchmarkSection(dir: dir, packs: packs)
                     .padding([.horizontal, .top], 16)
             }
             Text(report)

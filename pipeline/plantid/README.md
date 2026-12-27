@@ -196,6 +196,7 @@ Measured on the M4 (macOS 27.3), load + first prediction:
 | Core ML, GPU | 2–3 s | 0.65 s | 0.28 s | – |
 | **Core AI, GPU (ships)** | **1.5–3 s** | **0.34 s** | 0.17 s | still cached (goes by content) |
 | Core AI, Neural Engine | 26 s | 0.08 s | 0.05 s | – |
+| Core AI, Neural Engine, compiled ahead of time | 1.4 s or 10 s | 0.08 s | 0.05 s | – |
 
 On 200 A-test photos the app's Swift encoder + scorer against the Core ML w8
 embeddings: cosine mean 0.99978, min 0.9992, the same first answer on 198. So
@@ -203,8 +204,29 @@ the heads, the bank and all evaluation numbers (made with Core ML w8) stand.
 Not measured yet: any of this on an iPhone (Diagnostics ▸ Benchmark
 identifier load). The system keeps its prepared copy (~0.6 GB, `.persistent`)
 beside the pack's file. iPad speed doesn't matter (Izzy uses only the maps
-there). If the first load is still slow on the 16e: `coreai-build compile`
-does most of it on the Mac, one asset per chip (needs Xcode's Metal Toolchain).
+there). 
+**Compiled ahead of time (2026-12-27, an experiment):** `compile_coreai.py`
+(`coreai-build`, ~25 s per chip, needs Xcode's Metal Toolchain) builds the
+encoder for one chip's Neural Engine: h17p = iPhone 16e (639 MB), h19p =
+iPhone 18 Pro Max (852 MB). Three chips cover every iPhone since the 16e
+(Xcode's device table, 2026-12): h17p = all iPhone 16 models, h18p = 17, 17
+Pro, Air, 17e (not built), h19p = 18 Pro, 18 Pro Max, Duo. Which chip name goes
+with which group is partly inferred; Diagnostics shows the phone's own
+("chip …"). The
+packs `encoder-h17p` / `encoder-h19p` are on demand and only Diagnostics'
+benchmark gets, runs and removes them. Identify keeps the GPU model until the
+phones' numbers say otherwise. On the M4 (h16g):
+
+- same answers: 200 photos, cosine mean 0.9998 against Core ML w8, same first
+  answer 198 (200 of 200 against full precision, with real locations);
+- its first load took 1.4 s the first time a program asked and 8–10 s after
+  the prepared copy had been deleted. The slow case is still slower than the
+  GPU model's first load; what is gained is every later load and each photo;
+- `--preferred-compute gpu` is no use here: the asset holds no compiled code
+  and ran on the Neural Engine anyway (bit-identical outputs).
+
+The app prepares a newly arrived model on phones, once nothing is downloading
+(`PlantIDPreparation`), not when Identify opens (Apple's advice).
 
 **Shipped until 2026-12-27 (decided 2026-11-04, milestone 6): the 8-bit w8 encoder in Core ML.** It
 ties fp16 (94.69 vs 94.67 % top-1, noise) at half the size, so the

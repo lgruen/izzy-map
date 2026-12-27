@@ -29,6 +29,10 @@ checked against pipeline.json's `encoder.files`, which the app checks too.
 pack folder, checked against its index.json, hard-linked into
 <out>/stage-refphotos/refphotos/ (where a DEBUG `-dataDir` run finds it).
 
+`encoder-<chip>` (`"stage": "encoder"`): the encoder compiled for one chip
+(compile_coreai.py), checked against its own manifest.json and against the
+portable encoder in ship/pipeline.json, hard-linked into <out>/stage-encoder/.
+
 A `files` entry ending in "/" is a directory (packed recursively); a file
 listed inside it is packed with it (listed so the app can check for it).
 
@@ -87,6 +91,9 @@ def check_app_mirror(table: list[dict]) -> None:
         other = block and re.search(r"static let packPaths = \[(.*?)\]", block.group(1), re.S)
         if other:
             app[pack_id] = sorted(app.get(pack_id, []) + re.findall(r'"([^"]+)"', other.group(1)))
+    chips = re.search(r"static let architectures = \[(.*?)\]", packs_swift)
+    for chip in re.findall(r'"([^"]+)"', chips.group(1)) if chips else []:
+        app[f"encoder-{chip}"] = [f"encoder-{chip}/"]
     want = {p["id"]: sorted(p["files"]) for p in table}
     if app != want:
         diff = {k: (want.get(k), app.get(k)) for k in set(app) | set(want) if want.get(k) != app.get(k)}
@@ -204,6 +211,31 @@ def stage_plantid(out: Path, ship: Path) -> Path:
     return root
 
 
+def stage_encoder(out: Path, ship: Path, pid: str) -> Path:
+    """<out>/stage-encoder/<pid>/: compile_coreai.py's output for one chip,
+    every file at the hash its manifest.json gives, compiled from the very
+    encoder the plantid pack ships. Returns the stage root."""
+    src, root = ship / "precompiled" / pid, out / "stage-encoder"
+    m = json.loads((src / "manifest.json").read_text())["encoder"]
+    if not m["git"]["plantid_clean"]:
+        sys.exit(f"{pid}: compiled with uncommitted scripts (commit, then run compile_coreai.py again)")
+    portable = json.loads((ship / "pipeline.json").read_text())["encoder"]
+    if m["source_sha256"] != portable["files"]["main.mlirb"]["sha256"]:
+        sys.exit(f"{pid}: compiled from another encoder than ship/pipeline.json records (run compile_coreai.py)")
+    if portable.get("checked", {}).get("sha256") != m["source_sha256"]:
+        sys.exit(f"{pid}: its source encoder hasn't been checked (run pipeline/plantid/coreai_check.py)")
+    want = {f"{m['asset']}/{n}": v for n, v in m["files"].items()}
+    have = {str(p.relative_to(src)) for p in src.rglob("*") if p.is_file()} - {"manifest.json"}
+    if have != set(want):
+        sys.exit(f"{pid}: files differ from manifest.json: {sorted(have ^ set(want))}")
+    for n, v in want.items():
+        if (src / n).stat().st_size != v["bytes"] or sha256(src / n) != v["sha256"]:
+            sys.exit(f"{pid}: {n} doesn't match manifest.json (run compile_coreai.py)")
+    shutil.rmtree(root / pid, ignore_errors=True)
+    shutil.copytree(src, root / pid, copy_function=os.link)
+    return root
+
+
 def stage_refphotos(out: Path, src: Path) -> Path:
     """<out>/stage-refphotos/refphotos/: build_refphotos_v2.py's pack folder
     hard-linked (dotfiles — its encode stamp — left out, stale files removed),
@@ -314,6 +346,11 @@ def main() -> None:
                 print(f"- {pid}: no {args.plantid_ship}/pipeline.json (build_ship.py data) — skipped")
                 continue
             root = stage_plantid(out, args.plantid_ship.resolve())
+        elif pack.get("stage") == "encoder":
+            if not (args.plantid_ship / "precompiled" / pid / "manifest.json").is_file():
+                print(f"- {pid}: not compiled (pipeline/plantid/compile_coreai.py) — skipped")
+                continue
+            root = stage_encoder(out, args.plantid_ship.resolve(), pid)
         elif pack.get("stage") == "refphotos":
             if not (args.refphotos / "index.json").is_file():
                 print(f"- {pid}: no {args.refphotos}/index.json (build_refphotos_v2.py build) — skipped")

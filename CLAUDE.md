@@ -730,6 +730,15 @@ milestones, map-proof results); the design brief and language is
   A pack with a new encoder FORMAT goes out right after the app build that
   reads it: the new app with the old pack says "Model update on its way", the
   old app with the new pack can't open it.
+- **Precompiled encoders (experiment, 2026-12-27):** commit first (the
+  manifests record the commit) → `uv run python3 -I
+  pipeline/plantid/compile_coreai.py` (~35 s; Metal Toolchain) →
+  `build_packs.py encoder-h17p encoder-h19p --verify
+  encoder-h17p,encoder-h19p` → upload. Redo after every new encoder.
+  Only the Diagnostics benchmark uses them (`PlantIDPrecompiled`, not a
+  `Pack` case, so not in Storage); README "Load time" has the numbers.
+  Once the 16e and the 18 Pro Max are measured: use them in Identify, or
+  delete the packs and the code.
 - **Plant-ID provenance (Leo, 2026-11-05): no weights we can't regenerate.**
   Every script that produced data, embeddings, weights, thresholds or an
   evaluation number is committed (pipeline/plantid/, its notes/ folder and
