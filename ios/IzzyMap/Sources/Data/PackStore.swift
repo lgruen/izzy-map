@@ -93,6 +93,8 @@ final class PackStore {
         /// After a failure, a moment for the path monitor's word to arrive
         /// before a retry is spent (it hops to the main actor).
         var offlineRecheck: Duration = .seconds(1)
+        /// `checkForUpdates` is waited for this long; a later answer still counts.
+        var catalogueTimeout: Duration = .seconds(10)
         /// Ticks the background task hears per pack while nothing moves.
         var maxTicksPerPack = 60
     }
@@ -269,6 +271,10 @@ final class PackStore {
     nonisolated static let retiredRepairsKey = "packRepairAttempts"
     /// Signatures that passed, per pack ID (UserDefaults): a pack version is checked once.
     nonisolated static let integrityKey = "packIntegrityPassed"
+    /// The `checkForUpdates` call that hasn't answered yet, and whether
+    /// waiting for it was given up (its answer is then handled when it comes).
+    @ObservationIgnored private var catalogueCall: Task<Void, Never>?
+    @ObservationIgnored private var catalogueLate = false
     /// Catalogue refreshes this launch (Diagnostics).
     private(set) var catalogueLog: [String] = []
     /// Set at launch when the process can't use Background Assets (no app
@@ -392,6 +398,9 @@ final class PackStore {
         return store
     }
 
+    /// Tests: the launch, while something in it doesn't answer.
+    func bootForTesting() async { await boot(autoFetchCore: true, restoreQueue: true, hooks: false) }
+
     /// Tests: the network path came or went.
     func simulateConnectivity(_ up: Bool) { setOnline(up) }
     #endif
@@ -405,6 +414,7 @@ final class PackStore {
         heartbeatTask?.cancel()
         recheckTask?.cancel()
         blockedCheckTask?.cancel()
+        catalogueCall?.cancel()
         for task in graceTasks { task.cancel() }
         runner?.cancel()
         queue = []
@@ -446,11 +456,6 @@ final class PackStore {
         if DebugNetwork.simulatedOffline, !(system is FakePackSystem) { return }
         #endif
         await loadManifest()
-        // a pack we expect but the catalogue doesn't list: the device's
-        // copy may predate an upload — ask the server once
-        if manifestLoaded, let unknown = Pack.allCases.first(where: { manifest[$0] == nil }) {
-            await refreshCatalogue(reason: "launch: \(unknown.rawValue) not in the catalogue")
-        }
         // Core packs are the system's job, but "network dropouts or other
         // uncommon issues can prevent the system from downloading [even
         // an essential pack] until you call ensureLocalAvailability"
@@ -458,14 +463,23 @@ final class PackStore {
         // One the system is downloading by itself isn't asked for: the queue
         // would hold every Get behind a 2 GB prefetch (if it stalls, the
         // stale-download check asks for it).
-        if autoFetchCore {
+        func askForCore() {
+            guard autoFetchCore else { return }
             enqueue(Pack.allCases.filter {
                 guard $0.policy != .onDemand, !state($0).isInstalled, manifest[$0] != nil else { return false }
                 if case .downloading = state($0) { return false }
                 return true
             }, user: false)
-            coreFetch = .idle
         }
+        askForCore()
+        // a pack we expect but the catalogue doesn't list: the device's
+        // copy may predate an upload (the first launch after an app update
+        // that brings a new pack) — ask the server once
+        if manifestLoaded, let unknown = Pack.allCases.first(where: { manifest[$0] == nil }) {
+            await refreshCatalogue(reason: "launch: \(unknown.rawValue) not in the catalogue")
+            askForCore()
+        }
+        if autoFetchCore { coreFetch = .idle }
         guard hooks else { return }
         // test hook (all builds; only reachable through launch
         // arguments): `-fetchPacks season-2021,aerial`, `-removePacks …`
@@ -477,20 +491,22 @@ final class PackStore {
     /// nobody has asked for yet are asked for now. The encoder needs this
     /// most — the system never fetches it by itself (`Pack.policy`).
     private func fetchMissingCore() async {
-        func missing() -> [Pack] {
-            Pack.allCases.filter {
-                $0.policy != .onDemand && (state($0) == .notInstalled || state($0) == .unpublished)
-                    && unusable[$0] == nil && !owned($0) && !stopped.contains($0)
-            }
-        }
-        guard coreFetch == .idle, online, !missing().isEmpty else { return }
+        guard coreFetch == .idle, online, !missingCore.isEmpty else { return }
         coreFetch = .running
         defer { coreFetch = .idle }
         await loadManifest()
-        if manifestLoaded, let unknown = missing().first(where: { manifest[$0] == nil }) {
+        if manifestLoaded, let unknown = missingCore.first(where: { manifest[$0] == nil }) {
             await refreshCatalogue(reason: "\(unknown.rawValue) still not in the catalogue")
         }
-        enqueue(missing().filter { manifest[$0] != nil }, user: false)
+        enqueue(missingCore.filter { manifest[$0] != nil }, user: false)
+    }
+
+    /// Core packs that aren't here and that nobody has asked for.
+    private var missingCore: [Pack] {
+        Pack.allCases.filter {
+            $0.policy != .onDemand && (state($0) == .notInstalled || state($0) == .unpublished)
+                && unusable[$0] == nil && !owned($0) && !stopped.contains($0)
+        }
     }
 
     func state(_ pack: Pack) -> PackState { states[pack] ?? .notInstalled }
@@ -1525,16 +1541,48 @@ final class PackStore {
     /// The server's latest asset-pack information (`checkForUpdates`: it
     /// also starts updates and drops packs the server removed — the system
     /// does both by itself periodically anyway), then the manifest again.
+    /// Its answer may take long or never come: everything that waited for it
+    /// (the encoder's request at launch) carries on after `catalogueTimeout`.
+    /// One call at a time; an answer after that is handled when it arrives.
     private func refreshCatalogue(reason: String) async {
         guard let system else { return }
-        let time = Date.now.formatted(date: .omitted, time: .standard)
-        do {
-            let (updating, removed) = try await system.checkForUpdates()
-            catalogueLog.append("\(time) checkForUpdates (\(reason)): updating \(updating.sorted()), removed \(removed.sorted())")
-        } catch {
-            catalogueLog.append("\(time) checkForUpdates (\(reason)) failed: \(Self.describe(error))")
+        if catalogueCall == nil {
+            let time = Date.now.formatted(date: .omitted, time: .standard)
+            let start = ContinuousClock.now
+            catalogueLate = false
+            catalogueCall = Task { [weak self] in
+                let outcome: String
+                do {
+                    let (updating, removed) = try await system.checkForUpdates()
+                    outcome = "updating \(updating.sorted()), removed \(removed.sorted())"
+                } catch {
+                    outcome = "failed: \(Self.describe(error))"
+                }
+                let took = start.duration(to: .now).formatted(.units(allowed: [.seconds], fractionalPart: .show(length: 1)))
+                await self?.catalogueAnswered("\(time) checkForUpdates (\(reason)), answered after \(took): \(outcome)")
+            }
+        }
+        let end = ContinuousClock.now + tuning.catalogueTimeout
+        while catalogueCall != nil, !catalogueLate, !Task.isCancelled {
+            guard ContinuousClock.now < end else {
+                catalogueLate = true
+                Self.logger.notice("checkForUpdates not answered after \(self.tuning.catalogueTimeout, privacy: .public); going on without it")
+                catalogueLog.append("\(Date.now.formatted(date: .omitted, time: .standard)) checkForUpdates (\(reason)): no answer yet, going on")
+                break
+            }
+            try? await Task.sleep(for: min(tuning.pollInterval, ContinuousClock.now.duration(to: end)))
         }
         await loadManifest()
+    }
+
+    private func catalogueAnswered(_ line: String) async {
+        catalogueLog.append(line)
+        catalogueCall = nil
+        guard catalogueLate else { return }
+        catalogueLate = false
+        await loadManifest()
+        // no further refresh from here: an answer never starts the next call
+        if coreFetch != .off { enqueue(missingCore.filter { manifest[$0] != nil }, user: false) }
     }
 
     private func noteError(_ pack: Pack, _ error: any Error, stage: String) {

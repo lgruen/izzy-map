@@ -305,6 +305,9 @@ nonisolated final class FakePackSystem: PackSystem {
         /// Requests ("id") and removals ("-id"), in order.
         var log: [String] = []
         var manifestFails = false
+        /// `checkForUpdates` calls that don't return until `answerCatalogue`.
+        var catalogueHangs = false
+        var catalogueWaiters: [CheckedContinuation<Void, Never>] = []
         var subscriber: AsyncStream<PackSystemEvent>.Continuation?
         /// Runs when a request "downloads" a pack (tests write its files).
         var onInstall: (@Sendable (String) -> Void)?
@@ -340,6 +343,18 @@ nonisolated final class FakePackSystem: PackSystem {
     var log: [String] { inner.withLock { $0.log } }
     /// The log without the return marks ("<id"): calls and removals.
     var calls: [String] { log.filter { !$0.hasPrefix("<") } }
+    /// `checkForUpdates` doesn't answer until `answerCatalogue`.
+    func hangCatalogue() { inner.withLock { $0.catalogueHangs = true } }
+    func answerCatalogue() {
+        let waiting = inner.withLock { i in
+            i.catalogueHangs = false
+            defer { i.catalogueWaiters = [] }
+            return i.catalogueWaiters
+        }
+        for c in waiting { c.resume() }
+    }
+    /// The server offers it now (the device's catalogue follows).
+    func publish(_ pack: Pack) { inner.withLock { _ = $0.unpublished.remove(pack.rawValue) } }
     /// The manifest can't be read (offline).
     func setManifestFails(_ on: Bool) { inner.withLock { $0.manifestFails = on } }
     var maxInFlight: Int { inner.withLock { $0.maxInFlight } }
@@ -422,7 +437,12 @@ nonisolated final class FakePackSystem: PackSystem {
             .map { PackManifestEntry(id: $0.rawValue, version: 1, downloadSize: PackSizes.nominal[$0] ?? 0) }
     }
 
-    func checkForUpdates() async throws -> (updating: Set<String>, removed: Set<String>) { ([], []) }
+    func checkForUpdates() async throws -> (updating: Set<String>, removed: Set<String>) {
+        if inner.withLock({ $0.catalogueHangs }) {
+            await withCheckedContinuation { c in inner.withLock { $0.catalogueWaiters.append(c) } }
+        }
+        return ([], [])
+    }
 
     func ensureLocalAvailability(_ id: String) async throws {
         let (script, unpublished, start) = inner.withLock { i -> (Script, Bool, Double) in
