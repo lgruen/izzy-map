@@ -228,7 +228,7 @@ struct FeatureCard: View {
 
     /// Why a tap found no soil: the maps' coverage, in one sentence (the
     /// note shows only off every sheet's frame, `soilsNoteOnEmptyTap`).
-    static let unmappedSoilsNote = "Soils are mapped only on 11 reconnaissance map sheets — the outlined areas."
+    static let unmappedSoilsNote = "Soils have been mapped only in the outlined areas."
 
     @ViewBuilder private var facts: some View {
         if case let .soils(s) = selection.feature {
@@ -314,7 +314,7 @@ struct FeatureCard: View {
     private var note: String? {
         switch selection.feature {
         case .pre1750:
-            "Estimated vegetation before European clearing — a model built from remnants and historical records (NVIS V7.0, 1 ha cells). Cell edges are grid artefacts, not real boundaries."
+            "An estimate of the vegetation before European clearing, based on remaining vegetation and historical records (NVIS V7.0). The map is made of 1 ha squares, so the edges are approximate."
         case let .tree(t):
             model.tables.trees?.refs[t.ref].flatMap { $0.note.isEmpty ? nil : $0.note }
         default: nil
@@ -324,7 +324,7 @@ struct FeatureCard: View {
     private var link: (title: String, url: URL)? {
         guard case let .geology(symb) = selection.feature,
               let s = model.tables.geology[symb]?.link, !s.isEmpty, let url = URL(string: s) else { return nil }
-        return ("More about this unit — Geoscience Australia", url)
+        return ("More about this unit from Geoscience Australia", url)
     }
 }
 

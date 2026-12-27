@@ -581,6 +581,23 @@ struct PackQueueTests {
         #expect(status(store, .topo).isBusy)
     }
 
+    /// The first launch after the update had no reception: the encoder is
+    /// asked for when it is back — the system never fetches it by itself.
+    @Test func theEncoderIsAskedForWhenReceptionReturns() async {
+        let system = FakePackSystem(installed: [.vector, .topo, .relief, .plantid, .refphotos], seconds: 0.02)
+        system.setManifestFails(true)
+        let store = await PackStore.testing(system: system, defaults: defaults(), tuning: Self.tuning, autoFetchCore: true, online: false)
+        defer { store.shutdown() }
+        #expect(system.requests.isEmpty && store.state(.encoderH17p) == .notInstalled)
+        store.appBecameActive()   // still none: nothing to ask
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(system.requests.isEmpty)
+        system.setManifestFails(false)
+        store.simulateConnectivity(true)
+        #expect(await eventually { store.state(.encoderH17p).isInstalled })
+        #expect(system.requests == ["encoder-h17p"])
+    }
+
     // MARK: Continued processing
 
     /// Parked offline: no ticks (nothing to report); parked offline in the

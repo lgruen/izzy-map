@@ -25,9 +25,9 @@ struct PDFReader: View {
                         .ignoresSafeArea(edges: .bottom)
                 } else if broken {
                     ContentUnavailableView {
-                        Label("This document doesn’t open", systemImage: "doc.questionmark")
+                        Label("This document can’t be opened", systemImage: "doc.questionmark")
                     } description: {
-                        Text("The copy on this \(DeviceNoun.current) is damaged or incomplete.")
+                        Text("The copy on this \(DeviceNoun.current) is damaged.")
                             .foregroundStyle(DesignColor.secondaryInk)
                     } actions: {
                         Button("Download Again") { opener.downloadAgain() }

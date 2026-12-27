@@ -142,7 +142,7 @@ import Testing
         // nothing after a stop changes the batch
         b.record("f\(limit + 2)", Self.ok(Self.jpeg))
         #expect(!b.present.contains("f\(limit + 2)"))
-        #expect(b.statusText == "Stopped — a Wi-Fi login page may be in the way.")
+        #expect(b.statusText == "Stopped. If your Wi-Fi network has a sign-in page, sign in first, then try again.")
     }
 
     @Test func nonImageStopsPhotosAndServerErrorsSkip() {
@@ -181,7 +181,7 @@ import Testing
         var b = ExtrasBatch(kind: .sheets, items: Self.items(3, bytes: 100_000_000), present: ["f0"], gone: GoneMarks())
         b.preflight(freeBytes: 250_000_000, margin: 100_000_000)
         #expect(b.phase == .stopped(.needsSpace(bytes: 200_000_000)))
-        #expect(b.statusText == "Not enough free space — needs about 200\u{00A0}MB free.")
+        #expect(b.statusText == "Not enough space. This needs about 200\u{00A0}MB free.")
         var fine = ExtrasBatch(kind: .sheets, items: Self.items(3, bytes: 100_000_000), present: ["f0"], gone: GoneMarks())
         fine.preflight(freeBytes: 1_000_000_000, margin: 100_000_000)
         #expect(fine.phase == .running)

@@ -89,7 +89,7 @@ struct AreaSetupSheet: View {
                     .foregroundStyle(DesignColor.secondaryInk)
             } footer: {
                 // she will look for it: say why it isn't here, once
-                Text("Relief shading is already complete statewide.")
+                Text("You already have relief shading in full detail for the whole state.")
                     .foregroundStyle(DesignColor.secondaryInk)
             }
 
@@ -146,8 +146,8 @@ struct AreaSetupSheet: View {
             Button("Cancel", role: .cancel) {}
         } message: { need in
             Text(plan.exact
-                ? "This needs about \(StorageText.about(Int(need))) free while it arrives. Remove something in Storage first, or try anyway."
-                : "This may need up to \(StorageText.about(Int(need))) free while it arrives — seasons are fetched only where flown, so likely less. Try anyway?")
+                ? "This download needs about \(StorageText.about(Int(need))) of free space. Remove something in Storage first, or try anyway."
+                : "This download may need up to \(StorageText.about(Int(need))) of free space, but probably less. Remove something in Storage first, or try anyway.")
         }
     }
 
@@ -268,22 +268,22 @@ nonisolated struct AreaSetupPlan {
     /// One row's line: its size, or why it can't be had.
     func line(for choice: AreaChoice) -> String {
         let list = layers(of: choice)
-        guard !list.isEmpty else { return "Not flown inside the frame" }
+        guard !list.isEmpty else { return "No photos of this area" }
         let es = list.map { estimate($0) }
-        if es.contains(where: { $0.overCap && !$0.layer.isSeason }) { return "Too large at \(detail.title) — pick less detail" }
+        if es.contains(where: { $0.overCap && !$0.layer.isSeason }) { return "Too large at \(detail.title). Choose less detail." }
         let r = range(es)
         let size = AreaFramingMetrics.range(r)
         switch choice {
         case .seasons:
             var parts = [es.allSatisfy(\.exact) ? size : "up to \(AreaFramingMetrics.roughly(r).dropFirst())",
-                         "\(list.count) of \(choice.layers.count) seasons flown here"]
+                         "\(list.count) of \(choice.layers.count) seasons have photos here"]
             if let newest = list.first(where: isIncomplete)?.season {
-                parts.append("\(newest.label) may add newly flown places")
+                parts.append("\(newest.label) may gain more photos")
             }
-            if es.contains(where: \.overCap) { parts.append("less detail where too large") }
+            if es.contains(where: \.overCap) { parts.append("less detail where the area is too large") }
             return parts.joined(separator: " · ")
         case .tasmap:
-            return detail > .good ? "\(size) · stops at Good — the paper map's finest sheets" : size
+            return detail > .good ? "\(size) · paper maps go up to Good detail" : size
         default:
             return size
         }
@@ -308,7 +308,7 @@ nonisolated struct AreaSetupPlan {
     }
 
     var totalLine: String {
-        guard let r = totalRange else { return "Pick at least one layer" }
+        guard let r = totalRange else { return "Choose at least one layer" }
         return exact ? AreaFramingMetrics.range(r) : "Up to \(AreaFramingMetrics.roughly(r).dropFirst())"
     }
 
@@ -324,10 +324,10 @@ nonisolated struct AreaSetupPlan {
 
     var problem: String? {
         if let e = overCap.first {
-            return "\(e.layer.title) at \(detail.title) is \(e.tiles.formatted()) tiles — one download takes \(AreaPlan.maxTilesPerLayer.formatted()) per layer. Pick less detail or frame a smaller area."
+            return "\(e.layer.title) is too large to download at \(detail.title). Choose less detail or a smaller area."
         }
         if let need = shortfall {
-            return "\(exact ? "Needs about" : "May need up to") \(StorageText.about(Int(need))) free while it arrives\(free.map { ", and there's \(StorageText.size(Int($0)))" } ?? "")."
+            return "\(exact ? "Needs about" : "May need up to") \(StorageText.about(Int(need))) of free space\(free.map { ". This \(device) has \(StorageText.size(Int($0))) free" } ?? "")."
         }
         return nil
     }
@@ -414,7 +414,7 @@ struct DetailPicker: View {
                 }
             }
             if crops?.live == false {
-                Text("Offline: the detail shows after download.")
+                Text("You’re offline. You’ll see the full detail after the download.")
                     .font(.footnote)
                     .foregroundStyle(DesignColor.secondaryInk)
                     .frame(maxWidth: .infinity, alignment: .leading)

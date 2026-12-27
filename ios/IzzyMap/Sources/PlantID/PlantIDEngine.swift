@@ -5,9 +5,9 @@ import Synchronization
 
 /// Where the identifier's files are.
 nonisolated enum PlantIDSource: Sendable, Equatable {
-    /// The `plantid` pack (or the DEBUG `-plantIDDir` folder): the compiled
-    /// encoder and the scorer's tables side by side.
-    case files(URL)
+    /// The `plantid` pack's folder (the scorer's tables) and this chip's
+    /// encoder pack's.
+    case files(URL, encoder: URL)
     #if DEBUG
     /// `-plantIDFake <species|genus|unsure>`: a synthetic scorer over real
     /// UN species and a fixed embedding (UI tests, screenshots).
@@ -26,16 +26,16 @@ nonisolated enum PlantIDFailure: LocalizedError, Equatable {
     case prediction(String)
 
     /// What Identify says about a damaged model.
-    static let incomplete = "The identification model is incomplete on this device."
+    static let incomplete = "Plant identification didn’t download correctly. Go to Layers, then Offline maps & storage, to see how to fix it."
 
     var errorDescription: String? {
         switch self {
-        case .missingFiles: "The identification model’s files aren’t complete on this device."
-        case .damaged: Self.incomplete
+        case .missingFiles, .damaged: Self.incomplete
         case let .noSpace(need):
-            "Preparing the identification model needs \(need.formatted(.byteCount(style: .file))) of free space on this device. Free some, then try again."
-        case let .model(why): "The identification model couldn’t be loaded (\(why))."
-        case let .prediction(why): "The photo couldn’t be identified (\(why))."
+            "Plant identification needs \(need.formatted(.byteCount(style: .file))) of free space to get ready. Free up some space, then try again."
+        // why: in the log (`PlantIDSession`), not for her
+        case .model: "Plant identification couldn’t start. Close IzzyMap, open it again, and try once more."
+        case .prediction: "Something went wrong while looking at this photo. Try again."
         }
     }
 }
@@ -89,7 +89,7 @@ actor PlantIDEngine {
     /// costs that would otherwise land on her first Identify).
     private static func load(_ source: PlantIDSource, scorer known: PlantIDModel?) async throws -> (PlantIDModel, any PlantEncoding) {
         switch source {
-        case let .files(dir):
+        case let .files(dir, encoderDir):
             let start = ContinuousClock.now
             var mark = start
             var steps: [String] = []
@@ -98,18 +98,15 @@ actor PlantIDEngine {
                 steps.append("\(name) \(Int(((now - mark) / .milliseconds(1)).rounded())) ms")
                 mark = now
             }
-            let encoderURL = dir.appending(path: PlantIDFiles.encoder, directoryHint: .isDirectory)
-            guard FileManager.default.fileExists(atPath: encoderURL.appending(path: PlantIDFiles.encoderProgram).path(percentEncoded: false))
-            else { throw PlantIDFailure.missingFiles }
             guard PlantIDModel.available(in: dir) else { throw PlantIDFailure.missingFiles }
             // complete files only: a model cut short (storage ran out
             // mid-download, yet the system said "downloaded") fails deep in
             // the scorer or Core AI with a baffling error — the store
             // marks the pack unusable instead (a few ms: sizes)
-            let report = PackVerification.plantID(dir)
-            if report.isDamaged {
+            for (pack, report) in [(Pack.plantid.rawValue, PackVerification.plantID(dir)),
+                                   (encoderDir.lastPathComponent, PackVerification.encoder(encoderDir))] where report.isDamaged {
                 Self.logger.error("plant ID files damaged: \(report.summary ?? "", privacy: .public)")
-                NotificationCenter.default.post(name: PackVerification.damagedNotification, object: Pack.plantid.rawValue)
+                NotificationCenter.default.post(name: PackVerification.damagedNotification, object: pack)
                 throw PlantIDFailure.damaged(report.summary ?? "")
             }
             step("integrity")
@@ -122,14 +119,14 @@ actor PlantIDEngine {
                 let m = scorer.parameters
                 Self.logger.info("model: \(scorer.labels.count) classes, T \(m.temperature), ladder \(m.ladder.species) / \(m.ladder.genus)")
             }
-            let first = !PlantIDEncoder.isPrepared(encoderURL)
-            let encoder = try await PlantIDEncoder.load(encoderURL, manifest: dir.appending(path: PlantIDFiles.pipeline))
+            let first = PlantIDLoadLog.isFirstLoad(encoderDir)
+            let encoder = try await PlantIDEncoder.load(EncoderFiles.asset(in: encoderDir), manifest: encoderDir.appending(path: EncoderFiles.manifest))
             step("encoder load")
             do {
                 _ = try await encoder.embedding(PlantIDEncoder.blank)
                 step("warm-up prediction")
             } catch {
-                // not fatal (iOS may refuse the GPU to an app just sent to
+                // not fatal (iOS may refuse the hardware to an app just sent to
                 // the background): identifying tries again
                 Self.logger.error("warm-up failed: \(String(describing: error), privacy: .public)")
                 step("warm-up FAILED")

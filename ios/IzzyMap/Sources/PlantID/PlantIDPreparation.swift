@@ -1,11 +1,9 @@
 import Foundation
 import os
-import UIKit
 
-/// Prepares a newly arrived model while she does something else (Apple's
-/// advice: never while someone waits for it), once per launch and model.
-/// On phones only: the iPad is for the maps (Izzy), and the prepared copy
-/// is another 0.6 GB; Identify prepares it there if it is ever opened.
+/// Core AI's last step on the device for a newly arrived (or, after an iOS
+/// update, the same) model, while she does something else (Apple's advice:
+/// never while someone waits for it), once per launch and model.
 @MainActor
 enum PlantIDPreparation {
     private static var tried: Set<String> = []
@@ -15,12 +13,12 @@ enum PlantIDPreparation {
     nonisolated private static let attemptKey = "plantIDPreparing"
 
     static func modelIsHere(_ dir: URL) {
-        guard UIDevice.current.userInterfaceIdiom == .phone, !PlantIDBenchmarkRunner.shared.running else { return }
+        guard !PlantIDBenchmarkRunner.shared.running else { return }
         let key = key(dir)
         guard tried.insert(key).inserted else { return }
         Task.detached(priority: .utility) {
             let logger = Logger(subsystem: "org.gruenschloss.izzymap", category: "PlantID")
-            let encoder = dir.appending(path: PlantIDFiles.encoder, directoryHint: .isDirectory)
+            let encoder = EncoderFiles.asset(in: dir)
             guard !PlantIDEncoder.isPrepared(encoder) else { return }
             guard begin(key) else {
                 logger.error("model not prepared ahead: the last attempt never came back")
@@ -33,7 +31,7 @@ enum PlantIDPreparation {
             }
             let start = ContinuousClock.now
             do {
-                try await PlantIDEncoder.prepare(encoder, manifest: dir.appending(path: PlantIDFiles.pipeline))
+                try await PlantIDEncoder.prepare(encoder, manifest: dir.appending(path: EncoderFiles.manifest))
                 logger.info("model prepared ahead of Identify in \(start.duration(to: .now), privacy: .public)")
             } catch {
                 // Identify tries again and says what is wrong
@@ -44,8 +42,7 @@ enum PlantIDPreparation {
 
     /// This model on this iOS: a new pack version can sit at the same path.
     private static func key(_ dir: URL) -> String {
-        let program = dir.appending(path: PlantIDFiles.encoder).appending(path: PlantIDFiles.encoderProgram)
-        let v = try? program.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        let v = try? dir.appending(path: EncoderFiles.manifest).resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
         return "\(v?.fileSize ?? 0) \(v?.contentModificationDate?.timeIntervalSince1970 ?? 0) \(ProcessInfo.processInfo.operatingSystemVersionString)"
     }
 

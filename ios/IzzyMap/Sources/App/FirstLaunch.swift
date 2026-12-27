@@ -34,8 +34,12 @@ nonisolated struct CoreArrival: Equatable, Sendable {
 
     /// The packs it watches: everything that isn't one-tap on demand —
     /// except the reference photos: Identify works without them (a
-    /// placeholder until they arrive), so they never hold up "Plant ID".
-    static let core = Pack.allCases.filter { $0.policy != .onDemand && $0 != .refphotos }
+    /// placeholder until they arrive), so they never hold up "Plant ID" —
+    /// and plant ID where the chip has no encoder: it won't work there.
+    static let core = core(encoder: Pack.encoder)
+    static func core(encoder: Pack?) -> [Pack] {
+        Pack.allCases.filter { $0.policy != .onDemand && $0 != .refphotos && ($0 != .plantid || encoder != nil) }
+    }
 
     /// nil when there is nothing to say: every core pack is here (or not
     /// published yet — that can't arrive), the packs aren't known yet, or
@@ -83,32 +87,32 @@ nonisolated struct CoreArrival: Equatable, Sendable {
 
     /// What is missing, in one word: "Maps" while any map pack is, else
     /// the plant ID model on its own.
-    var noun: String { missing.allSatisfy { $0 == .plantid } ? "Plant ID" : "Maps" }
+    var noun: String { missing.allSatisfy { Pack.identifier.contains($0) } ? "Plant ID" : "Maps" }
 
     /// The chip's words: short, figures that don't jump about.
     var text: String {
         switch phase {
-        case let .arriving(f?) where f >= 0.01: "\(noun) arriving · \(StorageText.percent(f))"
-        case .arriving: "\(noun) arriving"
-        case .queued: "\(noun) not here yet"
-        case .waiting(offline: true): "\(noun) arrive\(noun == "Maps" ? "" : "s") when online"
-        case .waiting(offline: false): "\(noun) arriving · paused by iOS"
-        case .failed: "\(noun) didn’t finish · Retry"
+        case let .arriving(f?) where f >= 0.01: "\(noun) downloading · \(StorageText.percent(f))"
+        case .arriving: "\(noun) downloading"
+        case .queued: "\(noun) waiting to download"
+        case .waiting(offline: true): "\(noun) will download when online"
+        case .waiting(offline: false): "\(noun) download paused"
+        case .failed: "\(noun) didn’t download · Retry"
         case .unusable: "\(noun) can’t be opened · Fix"
         }
     }
 
     /// VoiceOver: what is coming and what the tap does.
     var spoken: String {
-        let list = ListFormatter.localizedString(byJoining: missing.map(\.spokenTitle))
+        let list = ListFormatter.localizedString(byJoining: missing.map(\.spokenTitle).reduce(into: []) { if !$0.contains($1) { $0.append($1) } })
         let what = list.prefix(1).uppercased() + list.dropFirst()
         switch phase {
-        case let .arriving(f): return "\(what) arriving" + (f.map { ", \(StorageText.percentValue($0)) percent" } ?? "")
-        case .queued: return "\(what) not here yet"
-        case .waiting(offline: true): return "\(what) arrive when there’s a connection"
-        case .waiting(offline: false): return "\(what) paused by iOS; it resumes on its own"
-        case .failed: return "\(what) didn’t finish downloading"
-        case .unusable: return "\(what) can’t be opened; Storage says how to fix it"
+        case let .arriving(f): return "\(what) downloading" + (f.map { ", \(StorageText.percentValue($0)) percent" } ?? "")
+        case .queued: return "\(what) waiting to download"
+        case .waiting(offline: true): return "\(what) will download when you’re online"
+        case .waiting(offline: false): return "\(what): download paused. It resumes automatically"
+        case .failed: return "\(what) didn’t download"
+        case .unusable: return "\(what) can’t be opened. See Storage for how to fix it"
         }
     }
 }
@@ -120,8 +124,8 @@ extension Pack {
         case .vector: "the vegetation map"
         case .topo: "the topographic map"
         case .relief: "relief shading"
-        case .plantid: "the plant identification model"
-        case .refphotos: "the plant reference photos"
+        case .plantid, .encoderH17p, .encoderH18p, .encoderH19p: "plant identification"
+        case .refphotos: "plant reference photos"
         default: rawValue
         }
     }
@@ -251,8 +255,8 @@ struct MapStatusStack: View {
         if arrival.phase == .failed || arrival.phase == .queued {
             for pack in arrival.missing where packs.state(pack) != .installed && packs.unusable[pack] == nil { packs.fetch(pack) }
         }
-        // the plant ID model alone: Storage opens on its row, highlighted
-        model.openStorage(at: arrival.missing == [.plantid] ? StorageTarget.row(.plantid) : StorageTarget.core)
+        // plant ID alone: Storage opens on its row, highlighted
+        model.openStorage(at: arrival.noun == "Plant ID" ? StorageTarget.row(arrival.missing[0]) : StorageTarget.core)
     }
 }
 
@@ -287,7 +291,7 @@ struct WelcomeCard: View {
                 vignette("Identify a plant") { IdentifyVignette() }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Tap a community on the map to see what grows there. Layers changes the map. Identify a plant names one from a photo.")
+            .accessibilityLabel("Tap the map to see what grows there. Use Layers to change the map. Use Identify to name a plant from a photo.")
             HStack {
                 Spacer(minLength: 0)
                 Button(action: onDismiss) {

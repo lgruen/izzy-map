@@ -43,20 +43,14 @@ struct PackIntegrityTests {
         #expect(PackIntegrity.pmtiles(url, path: "a.pmtiles").verdict == .missing)
     }
 
-    @Test func plantIDChecksRecordedSizesAndTheEncoder() throws {
+    @Test func plantIDChecksRecordedSizes() throws {
         let dir = try tempDir()
         let head = Data(repeating: 1, count: 4096), prior = Data(repeating: 2, count: 1000)
         try head.write(to: dir.appending(path: "v3-head.bin"))
         try prior.write(to: dir.appending(path: "v3-prior.bin"))
         let manifest: [String: Any] = ["version": 1, "files": ["v3-head.bin": ["bytes": head.count, "sha256": "x"],
-                                                               "v3-prior.bin": ["bytes": prior.count, "sha256": "y"]],
-                                       "encoder": ["files": ["main.mlirb": ["bytes": 700], "main.hash": ["bytes": 32]]]]
+                                                               "v3-prior.bin": ["bytes": prior.count, "sha256": "y"]]]
         try JSONSerialization.data(withJSONObject: manifest).write(to: dir.appending(path: "pipeline.json"))
-        let enc = dir.appending(path: "PlantEncoder-w8.aimodel", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: enc, withIntermediateDirectories: true)
-        let program = Data(repeating: 5, count: 700)
-        try program.write(to: enc.appending(path: "main.mlirb"))
-        try Data(repeating: 6, count: 32).write(to: enc.appending(path: "main.hash"))
         let required = ["v3-head.bin", "v3-prior.bin"]
         let ok = PackIntegrity.plantID(dir, required: required)
         #expect(!ok.isDamaged && ok.isConclusive, "\(ok.files.map(\.line))")
@@ -67,16 +61,26 @@ struct PackIntegrityTests {
         #expect(cut.summary == "plantid/v3-head.bin TRUNCATED (have 1,000, need 4,096)")
 
         try head.write(to: dir.appending(path: "v3-head.bin"))
-        try truncate(enc.appending(path: "main.mlirb"), to: 500)
-        #expect(PackIntegrity.plantID(dir, required: required).damaged.map(\.path) == ["plantid/PlantEncoder-w8.aimodel/main.mlirb"])
-        try program.write(to: enc.appending(path: "main.mlirb"))
-        try FileManager.default.removeItem(at: enc.appending(path: "main.hash"))
-        #expect(PackIntegrity.plantID(dir, required: required).summary == "plantid/PlantEncoder-w8.aimodel/main.hash MISSING")
-
-        try Data(repeating: 6, count: 32).write(to: enc.appending(path: "main.hash"))
         let json = try Data(contentsOf: dir.appending(path: "pipeline.json"))
         try json.prefix(json.count / 2).write(to: dir.appending(path: "pipeline.json"))
         #expect(PackIntegrity.plantID(dir, required: required).damaged.map(\.path) == ["plantid/pipeline.json"])
+    }
+
+    @Test func encoderChecksRecordedSizes() throws {
+        let dir = try tempDir()
+        let asset = dir.appending(path: "E.aimodelc", directoryHint: .isDirectory), manifest = dir.appending(path: "manifest.json")
+        try FileManager.default.createDirectory(at: asset.appending(path: "d"), withIntermediateDirectories: true)
+        try Data(count: 700).write(to: asset.appending(path: "d/weights"))
+        try Data(count: 32).write(to: asset.appending(path: "main.hash"))
+        try JSONSerialization.data(withJSONObject: ["encoder": ["files": ["d/weights": ["bytes": 700], "main.hash": ["bytes": 32]]]]).write(to: manifest)
+        func report() -> PackIntegrity.Report { PackIntegrity.encoder(asset, manifest: manifest, prefix: "encoder-x/") }
+        #expect(!report().isDamaged && report().files.count == 3)
+        try truncate(asset.appending(path: "d/weights"), to: 500)
+        #expect(report().damaged.map(\.path) == ["encoder-x/E.aimodelc/d/weights"])
+        try FileManager.default.removeItem(at: asset.appending(path: "main.hash"))
+        #expect(report().damaged.count == 2)
+        try Data("{".utf8).write(to: manifest)
+        #expect(report().summary?.hasPrefix("encoder-x/manifest.json") == true)
     }
 
     /// pipeline.json may record names the app doesn't read (an older or
@@ -87,11 +91,8 @@ struct PackIntegrityTests {
         try head.write(to: dir.appending(path: "v3-head.bin"))
         let manifest: [String: Any] = ["files": ["v3-head.bin": ["bytes": head.count], "au-head.bin": ["bytes": 99999],
                                                  "bank-fp16.bin": ["bytes": 5]],
-                                       "encoder": ["files": ["main.mlirb": ["bytes": 64]]]]
+                                       "encoder": ["files": ["main.mlirb": ["bytes": 64]]]]   // its own pack
         try JSONSerialization.data(withJSONObject: manifest).write(to: dir.appending(path: "pipeline.json"))
-        let enc = dir.appending(path: "PlantEncoder-w8.aimodel", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: enc, withIntermediateDirectories: true)
-        try Data(repeating: 5, count: 64).write(to: enc.appending(path: "main.mlirb"))
         let report = PackIntegrity.plantID(dir, required: ["v3-head.bin"])
         #expect(!report.isDamaged, "\(report.files.map { "\($0.path) \($0.line)" })")
         #expect(!report.files.contains { $0.path.contains("au-head") || $0.path.contains("bank-fp16") })
@@ -146,7 +147,7 @@ struct PackIntegrityTests {
         let report = PackIntegrity.plantID(dir, required: ["bank-int8.bin", "pipeline.json", "credits.json", "credits-photos.tsv.gz",
                                                            "v3-head.bin", "v3-prior.bin", "v2-labels.json"])
         #expect(!report.isDamaged && report.isConclusive, "\(report.files.map { "\($0.path) \($0.line)" })")
-        #expect(report.files.count >= 9)
+        #expect(report.files.count == 7)
     }
 
     /// The real archives and reference photos (developer Mac only): complete.

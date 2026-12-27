@@ -103,7 +103,6 @@ struct PlantIDPhotoTests {
         for f in PlantIDModel.files + [PlantIDFiles.bank, PlantIDFiles.pipeline, PlantIDFiles.credits, PlantIDFiles.photoCredits] {
             #expect(paths.contains("\(PlantIDFiles.folder)/\(f)"), "\(f)")
         }
-        #expect(paths.contains("\(PlantIDFiles.folder)/\(PlantIDFiles.encoder)/"))
         #expect(PlantIDModel.files.contains(PlantIDFiles.head))
         #expect(Pack.plantid.otherFiles == PlantIDFiles.packPaths && Pack.plantid.archives.isEmpty)
         #expect(Pack.refphotos.otherFiles == RefPhotoFiles.packPaths && Pack.refphotos.policy == .prefetch)
@@ -121,10 +120,10 @@ struct PlantIDPhotoTests {
     /// Until the launch's lookup is done "not installed" means "not known
     /// yet": Identify must not call the model missing (2026-12-26).
     @Test func theModelIsNotCalledMissingBeforeTheLookup() {
-        #expect(PlantIDModelPresence.of(hasSource: false, resolved: false) == .checking)
-        #expect(PlantIDModelPresence.of(hasSource: false, resolved: true) == .missing)
-        #expect(PlantIDModelPresence.of(hasSource: true, resolved: true) == .here)
-        #expect(PlantIDModelPresence.of(hasSource: true, resolved: false) == .here)
+        #expect(PlantIDModelPresence.of(hasSource: false, resolved: false, chip: "h17p") == .checking)
+        #expect(PlantIDModelPresence.of(hasSource: false, resolved: true, chip: "h17p") == .missing)
+        #expect(PlantIDModelPresence.of(hasSource: true, resolved: true, chip: "h17p") == .here)
+        #expect(PlantIDModelPresence.of(hasSource: true, resolved: false, chip: "h17p") == .here)
     }
 
     /// Offline (or no answer) with none of the guide's photos stored: the
@@ -140,7 +139,7 @@ struct PlantIDPhotoTests {
     /// The same, from a store: just launched, then looked up.
     @MainActor @Test func aJustLaunchedStoreIsChecking() async {
         func presence(_ s: PackStore) -> PlantIDModelPresence {
-            .of(hasSource: PlantIDSession.source(packs: s) != nil, resolved: s.isResolved)
+            .of(hasSource: PlantIDSession.source(packs: s) != nil, resolved: s.isResolved, chip: "h17p")
         }
         let defaults = UserDefaults(suiteName: "PlantIDTests-\(UUID().uuidString)")!
         let launched = await PackStore.testing(system: FakePackSystem(installed: [.plantid]), defaults: defaults,
@@ -229,7 +228,7 @@ struct PlantIDPhotoTests {
     nonisolated static let staged = repo.appending(path: "data/packs/stage-plantid/plantid")
     nonisolated static let samples = repo.appending(path: "pipeline/cache/plantid/coreml/bioclip25/data")
     nonisolated static var haveModel: Bool {
-        FileManager.default.fileExists(atPath: staged.appending(path: "\(PlantIDFiles.encoder)/\(PlantIDFiles.encoderProgram)").path(percentEncoded: false))
+        PlantIDModel.available(in: staged)
             && FileManager.default.fileExists(atPath: samples.appending(path: "samples-f16.bin").path(percentEncoded: false))
     }
 
@@ -249,7 +248,7 @@ struct PlantIDPhotoTests {
         let tensors = try Data(contentsOf: Self.samples.appending(path: "samples-f16.bin"))
         let n = 3 * 224 * 224
         #if !targetEnvironment(simulator)
-        let engine = PlantIDEngine(source: .files(Self.staged))
+        let engine = PlantIDEngine(source: .files(Self.staged, encoder: EncoderFiles.staged(in: Self.repo.appending(path: "data"))))
         let start = ContinuousClock.now
         let (scorer, encoder) = try await engine.prepare()
         print("PlantID real model: loaded in \(start.duration(to: .now))")

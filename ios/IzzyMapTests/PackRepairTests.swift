@@ -57,8 +57,9 @@ struct PackRepairTests {
     /// `<dir>/plantid/` as the pack ships it (tiny); the head's full bytes.
     private static func plantID(in dir: URL) throws -> (folder: URL, head: Data) {
         let folder = dir.appending(path: PlantIDFiles.folder, directoryHint: .isDirectory)
-        let encoder = folder.appending(path: PlantIDFiles.encoder, directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: encoder, withIntermediateDirectories: true)
+        let encoder = dir.appending(path: "encoder-h17p", directoryHint: .isDirectory), asset = EncoderFiles.asset(in: encoder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: asset, withIntermediateDirectories: true)
         let head = Data(repeating: 1, count: 8192)
         var files: [String: Any] = [:]
         for (name, data) in [("v3-head.bin", head), ("v3-prior.bin", Data(repeating: 2, count: 900)),
@@ -68,11 +69,30 @@ struct PackRepairTests {
             files[name] = ["bytes": data.count, "sha256": "-"]
         }
         let program = Data(repeating: 5, count: 1400)
-        try program.write(to: encoder.appending(path: PlantIDFiles.encoderProgram))
-        let asset = ["files": [PlantIDFiles.encoderProgram: ["bytes": program.count, "sha256": "-"]]]
-        try JSONSerialization.data(withJSONObject: ["version": 1, "files": files, "encoder": asset])
+        try program.write(to: asset.appending(path: "main-h17p.mlirb"))
+        try JSONSerialization.data(withJSONObject: ["encoder": ["files": ["main-h17p.mlirb": ["bytes": program.count, "sha256": "-"]]]])
+            .write(to: encoder.appending(path: EncoderFiles.manifest))
+        try JSONSerialization.data(withJSONObject: ["version": 1, "files": files])
             .write(to: folder.appending(path: PlantIDFiles.pipeline))
         return (folder, head)
+    }
+
+    /// Both packs here: the identifier has its two folders; the encoder cut
+    /// short: none (the tables stay).
+    @Test func bothPacksMakeTheIdentifierAndADamagedEncoderDoesNot() async throws {
+        for damaged in [false, true] {
+            let dir = try tempDir()
+            let folder = try Self.plantID(in: dir).folder
+            let encoder = dir.appending(path: "encoder-h17p", directoryHint: .isDirectory)
+            if damaged { Self.truncate(EncoderFiles.asset(in: encoder).appending(path: "main-h17p.mlirb"), by: 100) }
+            let system = FakePackSystem(installed: [.plantid, .encoderH17p], seconds: 0.05, directory: dir)
+            let store = await PackStore.testing(system: system, defaults: defaults(), tuning: Self.tuning)
+            defer { store.shutdown() }
+            #expect(store.plantIDDirectory?.standardizedFileURL.path == folder.standardizedFileURL.path)
+            #expect((store.encoderDirectory?.standardizedFileURL.path == encoder.standardizedFileURL.path) == !damaged)
+            #expect((PlantIDSession.source(packs: store) == nil) == damaged)
+            #expect((store.unusable[.encoderH17p] != nil) == damaged)
+        }
     }
 
     // MARK: PMTiles
@@ -92,7 +112,7 @@ struct PackRepairTests {
         #expect(store.state(.topo) == .failed(PackStore.damaged))
         let storage = StorageModel(packs: store, trees: nil)
         guard case .unusable(.incomplete) = storage.status(.topo) else { Issue.record("row: \(storage.status(.topo))"); return }
-        #expect(storage.status(.topo).text(bytes: 1000, device: "iPad").hasPrefix("Incomplete on this iPad"))
+        #expect(storage.status(.topo).text(bytes: 1000, device: "iPad").hasPrefix("Didn’t download correctly"))
         #expect(!storage.status(.topo).offersGet)
         #expect(storage.unusableNote?.contains("install it again from TestFlight") == true)
         // looking again, and even a fetch, ask nothing of the system
@@ -182,8 +202,8 @@ struct PackRepairTests {
         #expect(!store.outdated.contains(.plantid))
         let storage = StorageModel(packs: store, trees: nil)
         #expect(storage.status(.vector) == .unusable(.blocked))
-        #expect(storage.status(.vector).text(bytes: 1000, device: "iPhone").hasPrefix("On this iPhone, but iOS won't open it"))
-        #expect(storage.unusableNote?.hasPrefix("iOS won't let IzzyMap open") == true)
+        #expect(storage.status(.vector).text(bytes: 1000, device: "iPhone").hasPrefix("Can’t be opened"))
+        #expect(storage.unusableNote?.hasPrefix("Some downloads can’t be opened") == true)
         store.fetch(.vector)
         try? await Task.sleep(for: .milliseconds(300))
         #expect(system.calls.isEmpty)
@@ -237,7 +257,7 @@ struct PackRepairTests {
         defer { store.shutdown() }
         let storage = StorageModel(packs: store, trees: nil)
         guard case .unusable(.incomplete) = storage.status(.tasmap) else { Issue.record("row: \(storage.status(.tasmap))"); return }
-        #expect(storage.unusableNote == "An extra map on this \(DeviceNoun.current) is incomplete: remove it and get it again.")
+        #expect(storage.unusableNote == "One of your extra maps didn’t download correctly. Remove it, then download it again.")
         try? await Task.sleep(for: .milliseconds(300))
         #expect(system.calls.isEmpty)
         await store.remove(.tasmap)
@@ -267,18 +287,19 @@ struct PackRepairTests {
     @Test func damagedModelFailsTheLoadWithTheIncompleteMessage() async throws {
         let dir = try tempDir()
         let (folder, _) = try Self.plantID(in: dir)
-        Self.truncate(folder.appending(path: "\(PlantIDFiles.encoder)/\(PlantIDFiles.encoderProgram)"), by: 100)
+        let encoder = dir.appending(path: "encoder-h17p", directoryHint: .isDirectory)
+        Self.truncate(EncoderFiles.asset(in: encoder).appending(path: "main-h17p.mlirb"), by: 100)
         let told = Mutex<[String]>([])
         let token = NotificationCenter.default.addObserver(forName: PackVerification.damagedNotification, object: nil, queue: nil) { note in
             let id = note.object as? String ?? "?"
             told.withLock { $0.append(id) }
         }
         defer { NotificationCenter.default.removeObserver(token) }
-        let engine = PlantIDEngine(source: .files(folder))
+        let engine = PlantIDEngine(source: .files(folder, encoder: encoder))
         var message: String?
         do { _ = try await engine.prepare() } catch { message = error.localizedDescription }
         #expect(message == PlantIDFailure.incomplete)
-        #expect(told.withLock { $0 } == ["plantid"])
+        #expect(told.withLock { $0 } == ["encoder-h17p"])
     }
 
     // MARK: Reference photos

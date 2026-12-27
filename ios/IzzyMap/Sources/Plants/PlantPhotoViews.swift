@@ -105,8 +105,8 @@ struct PlantPhotoPlate: View {
                         let offline = !Connectivity.shared.online
                         Label {
                             Text(offline
-                                 ? "Not on this \(DeviceNoun.current) yet — it needs reception, or get all plant photos in Storage."
-                                 : "This photo didn’t load. It tries again next time; all plant photos are in Storage.")
+                                 ? "You’re offline, and this photo isn’t on your \(DeviceNoun.current) yet. To see photos offline, download all plant photos in Storage."
+                                 : "This photo couldn’t be loaded. Try again later.")
                         } icon: {
                             Image(systemName: offline ? StateSymbol.offline : StateSymbol.failed)
                         }

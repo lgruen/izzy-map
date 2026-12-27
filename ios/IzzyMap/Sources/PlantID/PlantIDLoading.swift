@@ -7,9 +7,9 @@ import os
 nonisolated enum PlantIDLoadLog {
     private static let lastKey = "plantIDLastLoad"
 
-    /// The system hasn't prepared the model in `dir` for this device yet.
-    static func isFirstLoad(_ dir: URL) -> Bool {
-        !PlantIDEncoder.isPrepared(dir.appending(path: PlantIDFiles.encoder, directoryHint: .isDirectory))
+    /// The system hasn't prepared the encoder in `folder` for this device yet.
+    static func isFirstLoad(_ folder: URL) -> Bool {
+        !PlantIDEncoder.isPrepared(EncoderFiles.asset(in: folder))
     }
 
     /// The app's own copy of the Core ML model (builds before 2026-12-27):

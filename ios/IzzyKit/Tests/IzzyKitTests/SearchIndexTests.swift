@@ -48,7 +48,7 @@ enum SearchFixture {
             _ = try SearchIndex(gazetteer: gaz(3), addresses: addr)
             Issue.record("expected a version error")
         } catch {
-            #expect(SearchIndex.failureMessage(for: error) == "Update the app to search")
+            #expect(SearchIndex.failureMessage(for: error) == "Update IzzyMap to use search")
         }
         let empty = try SearchIndex(gazetteer: gaz(1), addresses: addr)
         #expect(empty.search(query: "hobart").isEmpty)
@@ -61,7 +61,7 @@ enum SearchFixture {
             Issue.record("expected a malformed error")
         } catch let DataError.malformed(file, _) {
             #expect(file == "gazetteer.json")
-            #expect(SearchIndex.failureMessage(for: DataError.malformed(file: file, reason: "")).hasPrefix("Place names aren’t available"))
+            #expect(SearchIndex.failureMessage(for: DataError.malformed(file: file, reason: "")).hasPrefix("Search isn’t working"))
         }
         #expect(throws: DataError.self) { try SearchIndex(gazetteer: Data("{\"version\": 1,".utf8), addresses: nil) }
     }

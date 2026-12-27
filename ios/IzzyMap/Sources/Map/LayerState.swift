@@ -29,7 +29,7 @@ nonisolated enum BaseMap: String, Codable, CaseIterable, Sendable, Identifiable 
         case .topo: "theLIST topographic map"
         case .aerial: "Best available imagery, statewide"
         case .tasmap: "Scanned Tasmap sheets, 1:25,000 when zoomed in"
-        case .seasons: "The newest photo flown up to a chosen season"
+        case .seasons: "The newest photos up to a season you choose"
         }
     }
 

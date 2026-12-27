@@ -302,13 +302,13 @@ nonisolated enum PinSyncText {
     static func line(_ status: PinSyncStatus, now: Date, device: String, what: String = "pins") -> String {
         switch status {
         case .localOnly: "On this \(device) only"
-        case .accountOff: "iCloud is off on this \(device) — \(what) stay here"
-        case .restricted: "iCloud is restricted on this \(device) — \(what) stay here"
-        case .needsAttention: "Sign in to iCloud again in Settings — \(what) stay here"
+        case .accountOff: "iCloud is off on this \(device). \(what.prefix(1).uppercased() + what.dropFirst()) stay on this \(device)"
+        case .restricted: "iCloud is restricted on this \(device). \(what.prefix(1).uppercased() + what.dropFirst()) stay on this \(device)"
+        case .needsAttention: "Sign in to iCloud again in Settings. \(what.prefix(1).uppercased() + what.dropFirst()) stay on this \(device)"
         case .problem(.storageFull): "iCloud storage is full"
         case .problem(.notSignedIn): "Not signed in to iCloud"
-        case .problem(.offline): "Waiting for a connection"
-        case .problem(.failed): "iCloud sync failed"
+        case .problem(.offline): "Waiting for an internet connection"
+        case .problem(.failed): "iCloud couldn’t sync"
         case let .synced(date): "Last synced with iCloud · \(ago(date, now: now))"
         case .starting: "iCloud sync is on"
         }

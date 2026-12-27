@@ -1,12 +1,13 @@
 """Check the Core AI encoder (export_coreai.py) on this Mac with the app's own
-Swift code: first/later load times, and on N test photos its embeddings and
+Swift code, compiled ahead of time for the Mac's chip exactly as
+compile_coreai.py does for the phones' (those can't run here): first/later load times, and on N test photos its embeddings and
 first answers against the shipped Core ML w8 embeddings the classifier was
 evaluated with (`build_ship.py embed --variant w8`). ~1.5 min for 200 photos. A pass is
 noted in ship/pipeline.json (`encoder.checked`); build_packs.py refuses an
 encoder without it.
 
-  uv run --with numpy --with pillow python3 -I pipeline/plantid/coreai_check.py [N] [compiled.aimodelc]
-  (an asset compiled for THIS Mac, compile_coreai.py --mac: measured, not noted)
+  uv run --with numpy --with pillow python3 -I pipeline/plantid/coreai_check.py [N] [chip]
+  (chip: this Mac's, default h16g = M4)
 """
 import glob, json, os, subprocess, sys, tempfile
 
@@ -35,7 +36,11 @@ def tensor(path):
 
 def main():
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 200
-    asset = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else None
+    chip = sys.argv[2] if len(sys.argv) > 2 else "h16g"
+    sys.path.insert(0, HERE)
+    import compile_coreai
+    compile_coreai.build(chip, "macOS")
+    asset = os.path.join(SHIP, "precompiled", f"encoder-{chip}", f"PlantEncoder-w8.{chip}.aimodelc")
     part = np.load(sorted(glob.glob(os.path.join(SHIP, "eval", "coreml-w8", "part-*.npz")))[0])
     ids, emb = part["photo_id"], part["emb"].astype(np.float32)
     pick = np.linspace(0, len(ids) - 1, n).astype(int)
@@ -56,15 +61,16 @@ def main():
         np.stack([tensor(p) for p in paths]).tofile(os.path.join(tmp, "x.f32"))
         emb[pick].tofile(os.path.join(tmp, "want.f32"))
         r = subprocess.run([os.path.join(tmp, ".build", "release", "check"),
-                            asset or os.path.join(SHIP, "encoder", "PlantEncoder-w8.aimodel"), SHIP,
+                            asset, SHIP,
                             os.path.join(tmp, "x.f32"), os.path.join(tmp, "want.f32")], stdout=subprocess.PIPE, text=True)
     print(r.stdout, end="")
-    if r.returncode == 0 and not asset:
+    if r.returncode == 0:
         path = os.path.join(SHIP, "pipeline.json")
         pipe = json.load(open(path))
-        # the app's loader compared the program with this hash just now
+        # compile_coreai.build compared its source with this hash just now
         pipe["encoder"]["checked"] = {"sha256": pipe["encoder"]["files"]["main.mlirb"]["sha256"],
-                                      "photos": n, "result": r.stdout.strip().splitlines()[-1]}
+                                      "photos": n, # (no timing: this file ships in the plantid pack, whose hash it would change)
+                                      "result": r.stdout.strip().splitlines()[-1].split(" ms: ", 1)[1]}
         with open(path + ".tmp", "w") as f:
             json.dump(pipe, f, ensure_ascii=False, indent=1)
         os.replace(path + ".tmp", path)

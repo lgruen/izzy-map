@@ -141,5 +141,5 @@ struct PinStoreFailedBanner: View {
         .accessibilityIdentifier("pin-store-failed")
     }
 
-    static let message = "Pins couldn’t be opened — anything added now won’t be kept after IzzyMap closes."
+    static let message = "Your saved pins couldn’t be opened. Anything you add now will be lost when IzzyMap closes. Restart IzzyMap to try again."
 }

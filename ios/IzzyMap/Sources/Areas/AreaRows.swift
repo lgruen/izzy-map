@@ -56,7 +56,7 @@ struct DetailedAreasSection: View {
         } header: {
             Text("Detailed areas").panelHeader().id(StorageTarget.areas)
         } footer: {
-            Text("A place in full detail, to 0.4 m: fetched by this \(DeviceNoun.current) from theLIST for your own use. It draws over the statewide maps. A download carries on while IzzyMap is closed; if the signal goes, Resume picks up where it stopped.")
+            Text("Download a small area in more detail than the statewide maps, down to 0.4 m. Downloads continue while IzzyMap is closed. If you lose your connection, tap Resume to continue. The maps come from theLIST and are for your own use.")
                 .foregroundStyle(DesignColor.secondaryInk)
         }
         .confirmationDialog(deleting.map { "Delete \($0.name)?" } ?? "",
@@ -65,20 +65,20 @@ struct DetailedAreasSection: View {
             Button("Delete", role: .destructive) { Task { await store.delete(area.id) } }
             Button("Cancel", role: .cancel) {}
         } message: { area in
-            Text("Frees \(StorageText.size(Int(area.bytes))). The map falls back to the statewide detail there.")
+            Text("This frees \(StorageText.size(Int(area.bytes))). You’ll still have the statewide map of this area.")
         }
         .confirmationDialog("Remove all detailed areas?", isPresented: $removingAll, titleVisibility: .visible) {
             Button("Remove All", role: .destructive) { Task { await store.removeEverything() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Frees \(StorageText.size(Int(store.orphanBytes))). Their list couldn't be read, so they can't be shown one by one.")
+            Text("This frees \(StorageText.size(Int(store.orphanBytes))). The list of areas is damaged, so you can only remove them all together.")
         }
         .alert("Not Enough Free Space", isPresented: Binding(get: { noRoom != nil }, set: { if !$0 { noRoom = nil } }),
                presenting: noRoom) { r in
             Button("Try Anyway") { store.start(r.area.id) }
             Button("Cancel", role: .cancel) {}
         } message: { r in
-            Text("\(r.area.name) needs about \(StorageText.about(Int(r.need))) free while the rest arrives. Remove something first, or try anyway.")
+            Text("\(r.area.name) needs about \(StorageText.about(Int(r.need))) of free space to finish downloading. Remove something first, or try anyway.")
         }
     }
 
@@ -218,9 +218,9 @@ nonisolated enum AreaText {
         for r in area.layers {
             guard let z = r.cappedAt, r.stored > 0 || !r.complete else { continue }
             let level = AreaDetail(rawValue: z)?.title.lowercased() ?? "statewide"
-            out.append("\(r.layer.title) kept to \(level) detail here — too large at \(area.detail.title)")
+            out.append("\(r.layer.title) saved in \(level) detail, because \(area.detail.title) is too large for this area")
         }
-        if case .downloading = status { out.append("Carries on while IzzyMap is closed; resumes if the signal drops.") }
+        if case .downloading = status { out.append("Continues while IzzyMap is closed.") }
         return out
     }
 
@@ -235,9 +235,9 @@ nonisolated enum AreaText {
             let layer = running.map { p in
                 p.saving != nil ? " · saving \(p.layer.title.lowercased())" : area.layers.count > 1 ? " · \(p.layer.title)" : ""
             } ?? ""
-            return "\(done.formatted()) of \(planned.formatted()) tiles · \(size)\(layer)"
+            return "Downloading \(StorageText.percent(Double(done) / Double(max(planned, 1)))) · \(size)\(layer)"
         case .waiting:
-            return "Waiting for the download before it · \(size)"
+            return "Waiting for another download · \(size)"
         case .incomplete:
             let planned = max(area.planned, 1)
             return area.done == 0 ? "Not started" : "Incomplete · \(StorageText.percent(Double(area.done) / Double(planned))) · \(size)"
@@ -324,7 +324,7 @@ struct NoAreasYet: View {
             .overlay { Rectangle().strokeBorder(DesignColor.keyline, lineWidth: 0.5) }
             .environment(\.colorScheme, .light)
             .accessibilityHidden(true)
-            Text("No detailed areas yet. Frame a place you know you’ll walk, and it stays sharp offline down to 0.4 m.")
+            Text("No detailed areas yet. Download a place you plan to visit to see it in full detail offline.")
                 .font(.subheadline)
                 .foregroundStyle(DesignColor.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)

@@ -6,7 +6,7 @@ import SwiftUI
 /// ("Move the map to fit the box"), what the frame would take — "0.5–0.8 MB
 /// · 570 × 740 m" — and a gauge filling toward the per-download limit
 /// (labelled "limit"); past it the gauge and the frame hatch, the line says
-/// "Too big — zoom in" and Next stays off (red stays for delete).
+/// "Too big. Zoom in." and Next stays off (red stays for delete).
 nonisolated enum AreaFramingMetrics {
     /// The frame inside the uncovered map: inset 8 % of its width and 10 %
     /// of its height on each side (the web app's frame).
@@ -60,7 +60,7 @@ nonisolated enum AreaFramingMetrics {
         "\(Self.range(range)) · \(size(box))"
     }
 
-    static let tooBig = "Too big — zoom in"
+    static let tooBig = "Too big. Zoom in."
 }
 
 /// The frame, greyed when the box under it is too large (its own view: it

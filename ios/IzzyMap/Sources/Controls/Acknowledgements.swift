@@ -34,7 +34,7 @@ struct AcknowledgementsView: View {
                 } header: {
                     header("Software and model")
                 } footer: {
-                    Text("IzzyMap uses these under the licences shown; each one’s full text is inside.")
+                    Text("IzzyMap uses the software below. Tap one to read its licence.")
                         .foregroundStyle(DesignColor.secondaryInk)
                 }
                 .rows(onGlass)
@@ -50,7 +50,7 @@ struct AcknowledgementsView: View {
                 }
                 .rows(onGlass)
             } else if failed {
-                Text("The licence texts couldn’t be read from the app — reinstall IzzyMap.")
+                Text("The licences couldn’t be opened. Close IzzyMap and open it again. If that doesn’t help, tell Leo.")
                     .foregroundStyle(DesignColor.secondaryInk)
             } else {
                 ProgressView()

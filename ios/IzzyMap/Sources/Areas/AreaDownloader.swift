@@ -38,11 +38,11 @@ nonisolated enum AreaStop: Error, Sendable, Equatable {
     var note: String {
         switch self {
         case .cancelled: "Paused"
-        case .offline: "No connection — tap Resume when there's reception"
-        case let .failed(why): "Connection lost (\(why)) — tap Resume to carry on"
-        case let .skipped(n): "\(n == 1 ? "1 tile" : "\(n.formatted()) tiles") didn't come — tap Resume to try again"
-        case let .tooLarge(n): "Too large for one download (\(n.formatted()) tiles) — pick less detail"
-        case let .storage(why): "Couldn't save the area (\(why))"
+        case .offline: "No internet connection. Tap Resume when you’re back online."
+        case .failed: "The download was interrupted. Tap Resume to continue."
+        case let .skipped(n): "\(n == 1 ? "A small part" : "Parts") of the map didn’t download. Tap Resume to try again."
+        case .tooLarge: "This area is too large to download at once. Choose less detail or a smaller area."
+        case .storage: "This area couldn’t be saved. Free up some space, then tap Resume."
         }
     }
 
@@ -58,10 +58,10 @@ nonisolated enum AreaStop: Error, Sendable, Equatable {
     /// The note of an area that was waiting when the one before it stopped.
     var queuedNote: String {
         switch self {
-        case .offline: "Didn't start: no connection — tap Resume when there's reception"
-        case .failed: "Didn't start: the connection was lost — tap Resume to carry on"
-        case .storage: "Didn't start: the area before it couldn't be saved — tap Resume"
-        default: "Didn't start — tap Resume"
+        case .offline: "Not started: no internet connection. Tap Resume when you’re back online."
+        case .failed: "Not started: the download before it was interrupted. Tap Resume to start."
+        case .storage: "Not started: the area before it couldn’t be saved. Tap Resume to start."
+        default: "Not started. Tap Resume to start."
         }
     }
 }

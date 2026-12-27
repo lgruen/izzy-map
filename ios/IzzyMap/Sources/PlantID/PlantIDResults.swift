@@ -235,22 +235,22 @@ struct PlantIDResults: View {
                         .padding(.top, 4)
                 }
             case let .genus(g, p):
-                Text("Genus \(Text(g).italic()) — species unsure")
+                Text("Genus \(Text(g).italic()), species not certain")
                     .font(.title2)
                     .fontDesign(.serif)
                     .foregroundStyle(DesignColor.ink)
-                Text("No single species is sure enough, but together the \(g) candidates make \(Self.percent(p)). The likeliest:")
+                Text("IzzyMap is \(Self.percent(p)) sure of the genus, but not of the species. The most likely are:")
                     .font(.subheadline)
                     .foregroundStyle(DesignColor.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
                 GenusTop(species: result.genusSpecies, label: label, plant: plant, ref: refPhoto) { open(route($0)) }
                     .padding(.top, 4)
             case .notSure:
-                Text("Not sure — here are the closest matches")
+                Text("Not sure. These are the closest matches.")
                     .font(.title2)
                     .fontDesign(.serif)
                     .foregroundStyle(DesignColor.ink)
-                Text("No species or genus is sure enough. Framing flowers or a whole branch more closely often helps.")
+                Text("For a better answer, try a closer photo of the flowers or a whole branch.")
                     .font(.subheadline)
                     .foregroundStyle(DesignColor.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
@@ -274,11 +274,11 @@ struct PlantIDResults: View {
     private var locationLine: some View {
         let effect = result.locationEffect
         let text: String = switch session.place {
-        case .none: "No location: ranked on the photo and how common each plant is across Australia."
-        case .photo: result.usedLocation ? "Location from the photo: \(effect)"
-            : "The photo was taken outside Australia’s records: ranked on the photo alone."
-        case .current: result.usedLocation ? "Using where you are now: \(effect)"
-            : "You’re outside Australia’s records: ranked on the photo alone."
+        case .none: "This photo has no location, so the suggestions are based on the photo and how common each plant is in Australia."
+        case .photo: result.usedLocation ? "Based on where the photo was taken: \(effect)"
+            : "There are no plant records for the place this photo was taken, so the suggestions are based on the photo only."
+        case .current: result.usedLocation ? "Based on where you are now: \(effect)"
+            : "There are no plant records for where you are, so the suggestions are based on the photo only."
         }
         return Label {
             Text(text).fixedSize(horizontal: false, vertical: true)
@@ -342,7 +342,7 @@ struct PlantIDResults: View {
             }
             .buttonStyle(.bordered)
             .tint(DesignColor.ink)
-            Text("Suggestions from the photo, worked out on this \(DeviceNoun.current) — check the plant sheet before relying on a name.")
+            Text("IzzyMap can be wrong. Compare your photo with the plant’s page before you rely on a name.")
                 .font(.caption)
                 .foregroundStyle(DesignColor.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
@@ -411,7 +411,7 @@ struct PlantIDResults: View {
         let t = result.ladder
         let lo = t.species.min() ?? 0.5, hi = t.species.max() ?? 0.5
         let species = lo == hi ? Self.percent(lo) : "\(Int((lo * 100).rounded()))–\(Self.percent(hi))"
-        return "A genus bar is its species’ shares added up; the line marks \(Self.percent(t.genus)), where IzzyMap names a genus. A species is named at \(species) — the more photos the model learnt it from, the higher its line."
+        return "The bars show how sure IzzyMap is. The lines mark how sure it must be to name a genus (\(Self.percent(t.genus))) or a species (\(species), depending on how many photos of it IzzyMap has learned from)."
     }
 
     static func percent(_ p: Double) -> String {
@@ -694,7 +694,7 @@ struct NamePlate: View {
         var text: String {
             switch self {
             case .none: "No reference photo"
-            case .notYet: "Reference photos not on this \(DeviceNoun.current) yet"
+            case .notYet: "The reference photos haven’t downloaded yet"
             case .failed: "Couldn’t show the photo"
             }
         }

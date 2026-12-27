@@ -73,7 +73,7 @@ final class AreaStore {
         self.directory = directory
         self.transport = transport
         usesBackgroundTask = backgroundTask
-        background.onExpire = { [weak self] in self?.stopAll(note: "iOS stopped the download — tap Resume to carry on") }
+        background.onExpire = { [weak self] in self?.stopAll(note: "The download was interrupted. Tap Resume to continue.") }
         load()
     }
 
@@ -115,7 +115,7 @@ final class AreaStore {
             sweep()
             refreshSources()
         } catch {
-            loadError = "The list of detailed areas couldn't be read."
+            loadError = "The list of detailed areas couldn’t be opened."
             orphanBytes = directory.map { Self.size(of: $0) } ?? 0
             Self.logger.fault("areas.json unreadable: \(String(describing: error), privacy: .public)")
         }
@@ -355,7 +355,7 @@ final class AreaStore {
             save()
             progressed(id, token: token, AreaLayerProgress(layer: layer, done: r.done, planned: r.planned, stored: r.stored, bytes: r.bytes))
             guard let stop else { continue }
-            Self.logger.notice("area \(id, privacy: .public) \(layer.rawValue, privacy: .public) stopped: \(stop.note, privacy: .public)")
+            Self.logger.notice("area \(id, privacy: .public) \(layer.rawValue, privacy: .public) stopped: \(String(describing: stop), privacy: .public)")
             if stop == .cancelled { return }
             run.failed = true
             if stop.endsQueue {

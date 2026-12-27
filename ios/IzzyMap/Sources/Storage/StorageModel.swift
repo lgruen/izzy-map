@@ -92,9 +92,10 @@ final class StorageModel {
             bytes[pack] = PackSizes.installed(pack, location: packs.location)
         }
         // plant ID's files aren't archives: the folder they're read from
-        if bytes[.plantid] != nil, case let .files(folder)? = PlantIDSession.source(packs: packs),
-           let size = PackSizes.folder(folder) {
-            bytes[.plantid] = size
+        if case let .files(tables, encoder)? = PlantIDSession.source(packs: packs) {
+            for (pack, folder) in zip(Pack.identifier, [tables, encoder]) where bytes[pack] != nil {
+                if let size = PackSizes.folder(folder) { bytes[pack] = size }
+            }
         }
         packBytes = bytes
     }
@@ -128,15 +129,14 @@ final class StorageModel {
     var unusableNote: String? {
         let bad = packs.unusable
         guard !bad.isEmpty else { return nil }
-        let device = DeviceNoun.current
-        let reinstall = "delete IzzyMap and install it again from TestFlight — its maps then download again (detailed areas and field-guide downloads too)."
+        let reinstall = "delete IzzyMap and install it again from TestFlight. This also deletes your pins and plant log from this \(DeviceNoun.current), so first check in Pins that they’ve synced with iCloud. You’ll need to download detailed areas and field guides again."
         if bad.values.contains(.blocked) {
-            return "iOS won't let IzzyMap open files it downloaded on this \(device). To fix it, " + reinstall
+            return "Some downloads can’t be opened. To fix this, " + reinstall
         }
         if bad.keys.contains(where: { $0.policy != .onDemand }) {
-            return "Some downloads on this \(device) are incomplete. To fix it, " + reinstall
+            return "Some downloads are incomplete. To fix this, " + reinstall
         }
-        return "An extra map on this \(device) is incomplete: remove it and get it again."
+        return "One of your extra maps didn’t download correctly. Remove it, then download it again."
     }
 
     /// Every core pack (maps and plant ID) is on the device and nothing

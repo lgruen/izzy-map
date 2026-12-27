@@ -41,14 +41,14 @@ nonisolated enum PinExportFailure: Equatable, Sendable {
         switch self {
         case .offline: "No connection"
         case .signedOut: "Sign in to Google again"
-        case .unauthorized: "Google refused the upload"
+        case .unauthorized: "Google didn’t accept the upload"
         case .scopeNotGranted: "Drive access wasn’t allowed"
         case .signInFailed: "Couldn’t sign in to Google"
         case .driveFull: "Your Google Drive is full"
         case .rateLimited: "Google Drive is busy"
         case .tooLarge: "Too large for Google Docs"
         case .conversionFailed: "Google Docs couldn’t convert it"
-        case .server: "Google Drive didn’t take it"
+        case .server: "Google Drive had a problem"
         case .driveUnavailable: "Google Drive isn’t available to IzzyMap"
         case .network: "Couldn’t reach Google Drive"
         case .build: "The document couldn’t be made"
@@ -57,7 +57,7 @@ nonisolated enum PinExportFailure: Equatable, Sendable {
 
     var message: String {
         switch self {
-        case .offline: "Google Docs needs the internet. Share the file instead?"
+        case .offline: "To save to Google Docs, connect to the internet. You can also share the file instead."
         case .signedOut: "The Google sign-in has expired or was removed. Sign in again, or share the file instead."
         case .unauthorized: "Sign in again, or share the file instead."
         case .scopeNotGranted: "IzzyMap needs permission to create files in your Drive. Sign in again and allow it, or share the file instead."
@@ -66,10 +66,10 @@ nonisolated enum PinExportFailure: Equatable, Sendable {
         case .rateLimited: "Try again in a minute, or share the file instead."
         case let .tooLarge(bytes):
             "Google Docs converts files up to 50 MB\(bytes.map { "; this one is \(StorageText.size($0))" } ?? ""). Share the file instead, or leave the photos out."
-        case .conversionFailed: "Share the file instead — it opens in Google Docs, Pages and Word."
-        case let .server(status): "Drive answered with error \(status). Try again, or share the file instead."
-        case .driveUnavailable: "Google turned down IzzyMap’s access to Drive — the app’s Google Cloud project needs a look. Share the file instead."
-        case let .network(code): "The connection failed (error \(code)). Try again, or share the file instead."
+        case .conversionFailed: "Share the file instead. You can open it in Google Docs, Pages or Word."
+        case .server: "Try again later, or share the file instead."
+        case .driveUnavailable: "This is a problem with IzzyMap’s setup, not your account. Tell Leo, and share the file instead for now."
+        case .network: "Check your internet connection and try again, or share the file instead."
         case .build: "Try again. If it keeps failing, export without photos."
         }
     }

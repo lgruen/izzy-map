@@ -307,7 +307,7 @@ public struct PlantIDResult: Sendable, Equatable {
     public var locationEffect: String {
         let km = Int(nearbyKm.rounded())
         return nearbySpecies > 0 ? "plants recorded within \(km) km rank higher."
-            : "no plants are recorded within \(km) km, so the photo and records further afield decide."
+            : "no plants are recorded within \(km) km, so records from further away were used."
     }
 
     public init(answer: Answer, candidates: [Candidate], genera: [GenusShare], usedLocation: Bool,

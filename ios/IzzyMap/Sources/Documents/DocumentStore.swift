@@ -99,28 +99,28 @@ nonisolated enum DocumentError: Error, Equatable, Sendable {
         case .offline:
             switch doc.kind {
             case .sheets:
-                return "This data sheet isn’t on the \(device) yet — open it once while online, or get all sheets\(all) in Storage."
+                return "You’re offline, and this data sheet isn’t on your \(device) yet. Open it when you’re online, or download all data sheets\(all) in Storage."
             case .soilReports:
-                return "This soil report isn’t on the \(device) yet — open it once while online, or get all soil reports\(all) in Storage."
+                return "You’re offline, and this soil report isn’t on your \(device) yet. Open it when you’re online, or download all soil reports\(all) in Storage."
             case .f2f, .photos:
-                return "This description isn’t on the \(device) yet — open it once while online, or get all descriptions in Storage."
+                return "You’re offline, and this description isn’t on your \(device) yet. Open it when you’re online, or download all descriptions in Storage."
             }
         case .gone:
             switch doc.kind {
-            case .sheets: return "This data sheet is no longer published by the council."
-            case .soilReports: return "This soil report isn’t at its usual address in NRE Tasmania’s data library any more."
-            case .f2f, .photos: return "This chapter isn’t at its usual address on nre.tas.gov.au any more."
+            case .sheets: return "The council no longer provides this data sheet."
+            case .soilReports: return "NRE Tasmania no longer provides this soil report, or has moved it."
+            case .f2f, .photos: return "NRE Tasmania no longer provides this description, or has moved it."
             }
         case .timedOut:
             switch doc.kind {
-            case .sheets: return "Fetching the data sheet took too long — try again on Wi-Fi."
-            case .soilReports: return "Fetching the soil report took too long — try again on Wi-Fi."
-            case .f2f, .photos: return "Fetching the description took too long — try again on Wi-Fi."
+            case .sheets: return "The data sheet took too long to download. Try again when you have a better connection."
+            case .soilReports: return "The soil report took too long to download. Try again when you have a better connection."
+            case .f2f, .photos: return "The description took too long to download. Try again when you have a better connection."
             }
         case .notPDF:
-            return "The download wasn’t a PDF — a Wi-Fi login page may be in the way."
-        case let .failed(status):
-            return "Couldn’t download" + (status.map { " (HTTP \($0))" } ?? "") + " — try again later."
+            return "The document couldn’t be downloaded. If your Wi-Fi network has a sign-in page, sign in first, then try again."
+        case .failed:
+            return "The document couldn’t be downloaded. Try again later."
         }
     }
 }

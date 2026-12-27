@@ -504,7 +504,7 @@ private let config = GoogleOAuthConfig(clientID: "123456789012-abcdefghijklmnop.
         #expect(PinExportModel.failure(GoogleAuthError.signedOut) == .signedOut)
         #expect(PinExportModel.failure(GoogleAuthError.cancelled) == nil, "no message for backing out")
         #expect(PinExportModel.failure(CancellationError()) == nil)
-        #expect(PinExportFailure.offline.message == "Google Docs needs the internet. Share the file instead?")
+        #expect(PinExportFailure.offline.message == "To save to Google Docs, connect to the internet. You can also share the file instead.")
         #expect(PinExportFailure.driveFull.title == "Your Google Drive is full")
         #expect(PinExportFailure.tooLarge(bytes: nil).title == "Too large for Google Docs")
         for f in [PinExportFailure.offline, .signedOut, .unauthorized, .scopeNotGranted, .signInFailed, .driveFull, .rateLimited,

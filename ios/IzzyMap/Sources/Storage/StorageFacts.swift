@@ -14,8 +14,11 @@ nonisolated enum PackSizes {
         .vector: 368_297_665 + 5_702_849 + 24_146_929,
         .topo: 2_044_499_329,
         .relief: 1_287_558_760,
-        // plant ID's files as staged by build_packs.py (w8 encoder + the single model, 2026-11-06)
-        .plantid: 811_522_747,
+        // plant ID's tables as staged by build_packs.py, and its encoder per chip (2026-12-27)
+        .plantid: 274_736_438,
+        .encoderH17p: 639_110_065,
+        .encoderH18p: 639_118_096,
+        .encoderH19p: 852_264_506,
         // reference photos, one per species incl. the herbarium / hand-held
         // stand-ins (build_packs.py stage-refphotos, 2026-11-06)
         .refphotos: 410_788_276,
@@ -58,7 +61,7 @@ extension Pack {
 
     nonisolated var storageSection: StorageSection {
         switch self {
-        case .vector, .topo, .relief, .plantid, .refphotos: .maps
+        case .vector, .topo, .relief, .plantid, .refphotos, .encoderH17p, .encoderH18p, .encoderH19p: .maps
         case .aerial, .tasmap: .moreMaps
         default: .seasons
         }
@@ -68,7 +71,7 @@ extension Pack {
     nonisolated var gaugeCategory: StorageGauge.Category {
         switch self {
         case .vector, .topo, .relief: .maps
-        case .plantid, .refphotos: .plantID
+        case .plantid, .refphotos, .encoderH17p, .encoderH18p, .encoderH19p: .plantID
         default: .moreMaps
         }
     }
@@ -82,6 +85,7 @@ extension Pack {
         case .topo: "Topographic map"
         case .relief: "Relief shading"
         case .plantid: "Plant identification"
+        case .encoderH17p, .encoderH18p, .encoderH19p: "Plant photo recognition"
         case .refphotos: "Plant reference photos"
         case .aerial: "Aerial photos"
         case .tasmap: "Paper map"
@@ -96,7 +100,8 @@ extension Pack {
         case .vector: "TASVEG 5.0, MRT geology, NVIS pre-1750"
         case .topo: "theLIST topographic basemap"
         case .relief: "theLIST hillshade"
-        case .plantid: "On-device plant model"
+        case .plantid: "Species names and where they grow"
+        case .encoderH17p, .encoderH18p, .encoderH19p: "Recognises plants in your photos"
         case .refphotos: "One photo per species, credited"
         case .aerial: "theLIST statewide mosaic"
         case .tasmap: "Tasmap scans, 1:25,000–1:500,000"
@@ -106,7 +111,7 @@ extension Pack {
 
     /// The note under the row (the season still being flown).
     nonisolated var storageNote: String? {
-        season?.isIncomplete == true ? "Still being flown — more areas appear over time." : nil
+        season?.isIncomplete == true ? "This season’s photos are still being taken. More areas will be added." : nil
     }
 
 }
@@ -115,7 +120,7 @@ extension Pack.StorageSection {
     /// Its packs, in the order the screen lists them (seasons newest first).
     nonisolated var packs: [Pack] {
         switch self {
-        case .maps: [.vector, .topo, .relief, .plantid, .refphotos]
+        case .maps: [.vector, .topo, .relief] + Pack.identifier + [.refphotos]
         case .moreMaps: [.aerial, .tasmap]
         case .seasons: Season.all.reversed().map(\.archive.pack)
         }
@@ -223,8 +228,8 @@ nonisolated enum PackRowStatus: Equatable, Sendable {
         let size = StorageText.size(bytes)
         switch self {
         case .checking: return "Checking…"
-        case .unusable(.incomplete): return "Incomplete on this \(device) · \(size)"
-        case .unusable(.blocked): return "On this \(device), but iOS won't open it · \(size)"
+        case .unusable(.incomplete): return "Didn’t download correctly · \(size)"
+        case .unusable(.blocked): return "Can’t be opened · \(size)"
         case .onDevice: return "On this \(device) · \(size)"
         case let .updating(f):
             return "On this \(device) · updating\u{00A0}\(StorageText.percent(f))"
@@ -233,12 +238,12 @@ nonisolated enum PackRowStatus: Equatable, Sendable {
             return "Downloading\u{00A0}\(StorageText.percent(f)) · \(StorageText.fraction(Int(Double(bytes) * f), of: bytes))"
         case .downloading(nil): return "Waiting to start · \(size)"
         case let .queued(n): return "Queued · \(n == 1 ? "next" : "\(n) in line") · \(size)"
-        case .paused(.offline): return "Waiting for a connection · \(size)"
-        case .paused(.system): return "Paused by iOS · \(size)"
-        case .failed: return "Didn't finish · \(size)"
-        case .arriving: return "Arrives with the app · \(size)"
+        case .paused(.offline): return "Waiting for an internet connection · \(size)"
+        case .paused(.system): return "Paused · \(size)"
+        case .failed: return "Didn’t download · \(size)"
+        case .arriving: return "Downloads automatically · \(size)"
         case .unavailable: return "Not in the developer data folder"
-        case .unpublished: return "Not published yet · \(size)"
+        case .unpublished: return "Not available yet · \(size)"
         }
     }
 }

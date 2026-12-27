@@ -129,6 +129,8 @@ final class PackStore {
     /// The folder holding plant ID's files (`PlantIDFiles`) while the
     /// `plantid` pack is on the device and every one of them is readable.
     private(set) var plantIDDirectory: URL?
+    /// The same for this chip's encoder pack (`EncoderFiles`).
+    private(set) var encoderDirectory: URL?
     /// Packs on the device in an older version than this build reads (plant
     /// ID's v1 model): shown as an update on its way (`.downloading`), never
     /// as a failure — the system replaces them by itself.
@@ -215,6 +217,9 @@ final class PackStore {
     /// so a stopped row can't flip back to "Downloading".
     @ObservationIgnored private var stopped: Set<Pack> = []
     @ObservationIgnored private var statusTask: Task<Void, Never>?
+    /// `fetchMissingCore`: off until the launch has asked by itself.
+    private enum CoreFetch { case off, idle, running }
+    @ObservationIgnored private var coreFetch = CoreFetch.off
     @ObservationIgnored private var lifecycleTasks: [Task<Void, Never>] = []
     @ObservationIgnored private var manifest: [Pack: PackManifestEntry] = [:]
     /// The system's progress UI for a long queue (`BGContinuedProcessingTask`).
@@ -459,12 +464,33 @@ final class PackStore {
                 if case .downloading = state($0) { return false }
                 return true
             }, user: false)
+            coreFetch = .idle
         }
         guard hooks else { return }
         // test hook (all builds; only reachable through launch
         // arguments): `-fetchPacks season-2021,aerial`, `-removePacks …`
         for id in Self.ids(defaults.string(forKey: "removePacks")) { await remove(id) }
         fetch(Self.ids(defaults.string(forKey: "fetchPacks")))
+    }
+
+    /// The launch had no reception (or an older catalogue): the core packs
+    /// nobody has asked for yet are asked for now. The encoder needs this
+    /// most — the system never fetches it by itself (`Pack.policy`).
+    private func fetchMissingCore() async {
+        func missing() -> [Pack] {
+            Pack.allCases.filter {
+                $0.policy != .onDemand && (state($0) == .notInstalled || state($0) == .unpublished)
+                    && unusable[$0] == nil && !owned($0) && !stopped.contains($0)
+            }
+        }
+        guard coreFetch == .idle, online, !missing().isEmpty else { return }
+        coreFetch = .running
+        defer { coreFetch = .idle }
+        await loadManifest()
+        if manifestLoaded, let unknown = missing().first(where: { manifest[$0] == nil }) {
+            await refreshCatalogue(reason: "\(unknown.rawValue) still not in the catalogue")
+        }
+        enqueue(missing().filter { manifest[$0] != nil }, user: false)
     }
 
     func state(_ pack: Pack) -> PackState { states[pack] ?? .notInstalled }
@@ -987,7 +1013,9 @@ final class PackStore {
             checkpoint()
         }
         let ids = defaults.stringArray(forKey: queueKey) ?? []
-        let packs = ids.compactMap(Pack.init(rawValue:)).filter { !state($0).isInstalled && state($0) != .unpublished }
+        let packs = ids.compactMap(Pack.init(rawValue:))
+            // (a backup from another phone may name its encoder)
+            .filter { Pack.allCases.contains($0) && !state($0).isInstalled && state($0) != .unpublished }
         guard !packs.isEmpty else { return }
         Self.logger.info("resuming the queue: \(packs.map(\.rawValue), privacy: .public)")
         for pack in packs where !owned(pack) && !stopped.contains(pack) { queue.append(pack) }
@@ -1075,7 +1103,7 @@ final class PackStore {
     private func prepareModel() {
         guard mode == .assetPacks, isActive, current == nil, queue.isEmpty, updates.isEmpty,
               !states.values.contains(where: { if case .downloading = $0 { true } else { false } }),
-              let dir = plantIDDirectory else { return }
+              let dir = encoderDirectory else { return }
         PlantIDPreparation.modelIsHere(dir)
     }
 
@@ -1233,6 +1261,7 @@ final class PackStore {
                 for archive in pack.archives { archives[archive] = location.url(for: archive) }
                 found.location = DataLocation(origin: found.location.origin, archives: archives)
                 if pack == .plantid { found.plantID = plantIDDirectory }
+                if pack.isEncoder { found.folders[pack] = encoderDirectory }
             }
         }
         // the integrity verdicts: a damaged pack is missing (its archives
@@ -1242,6 +1271,8 @@ final class PackStore {
         var nowUnusable: [Pack: Unusable] = [:]
         lastSystemLocal = found.systemLocal
         plantIDDirectory = found.plantID
+        let encoder = Pack.encoder.flatMap { found.installed.contains($0) ? found.folders[$0] : nil }
+        if encoderDirectory != encoder { encoderDirectory = encoder }
         let older = found.outdated.subtracting(found.installed)
         if outdated != older { outdated = older }
         var unreadable = false
@@ -1433,6 +1464,7 @@ final class PackStore {
         guard system != nil, !backgroundAssetsUnavailable, isResolved else { return }
         await refresh()
         await syncDownloads()
+        await fetchMissingCore()
         runQueue()
     }
 
@@ -1519,12 +1551,14 @@ final class PackStore {
     nonisolated static func message(_ error: any Error) -> String {
         if case PackStoreError.unreadable? = error as? PackStoreError { return unreadable }
         if case PackStoreError.damaged? = error as? PackStoreError { return damaged }
-        return error.localizedDescription
+        // the system's own words are for Diagnostics (`errorLog`), not for her
+        return unfinished
     }
 
-    nonisolated static let unreadable = "The download finished, but its files couldn't be opened."
-    nonisolated static let damaged = "Its files on this device are incomplete."
-    nonisolated static let blocked = "iOS won't open its files on this device."
+    nonisolated static let unfinished = "Check your internet connection and free space, then try again."
+    nonisolated static let unreadable = "The download finished, but it can’t be opened."
+    nonisolated static let damaged = "The download is incomplete."
+    nonisolated static let blocked = "The download can’t be opened."
 
     /// "No such asset pack" from Background Assets (the Swift error, or the
     /// bridged `BAManagedErrorCodeAssetPackNotFound`, code 0).
@@ -1588,6 +1622,10 @@ final class PackStore {
         var states = states(for: location)
         let head = PlantIDFiles.staged(in: dir).appending(path: PlantIDFiles.head)
         if FileManager.default.fileExists(atPath: head.path(percentEncoded: false)) { states[.plantid] = .installed }
+        if let encoder = Pack.encoder,
+           FileManager.default.fileExists(atPath: EncoderFiles.staged(in: dir).appending(path: EncoderFiles.manifest).path(percentEncoded: false)) {
+            states[encoder] = .installed
+        }
         return states
     }
     #endif
@@ -1618,8 +1656,8 @@ nonisolated enum PackStoreError: Error, Equatable, LocalizedError {
         case .unreadable: PackStore.unreadable
         case let .damaged(why): "The files on this device are incomplete: \(why)"
         case .notLocal: "iOS said the download was done, but it isn't on the device."
-        case .stalled: "The download stopped without a word from iOS."
-        case .abandoned: "iOS never answered the request; asked again."
+        case .stalled: "The system stopped reporting on the download."
+        case .abandoned: "The system never answered the request."
         }
     }
 }
@@ -1696,7 +1734,7 @@ nonisolated struct FakePacks: Sendable {
             switch value {
             case "paused": states[pack] = .paused
             case "unpublished": states[pack] = .unpublished
-            case "failed": states[pack] = .failed("The download didn't finish.")
+            case "failed": states[pack] = .failed(PackStore.unfinished)
             case "outdated": outdated.insert(pack)   // an older version local (plant ID v1)
             case let v where v.hasPrefix("updating"):
                 states[pack] = .installed
@@ -1706,6 +1744,8 @@ nonisolated struct FakePacks: Sendable {
             default: states[pack] = .installed
             }
         }
+        // a spec that names plant ID but not its encoder has the encoder
+        if let encoder = Pack.encoder, spec.contains("plantid"), !spec.contains(encoder.rawValue) { states[encoder] = .installed }
         self.states = states
         self.updates = updates
         self.outdated = outdated

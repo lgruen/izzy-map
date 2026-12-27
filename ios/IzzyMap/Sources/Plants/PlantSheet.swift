@@ -310,7 +310,7 @@ struct PlantSheet: View {
     private var distributionCaption: String {
         guard let cells = distribution, let squares else { return " " }
         let sites = cells.reduce(0) { $0 + $1.sites }
-        return "Recorded at \(sites.formatted()) site\(sites == 1 ? "" : "s") in \(squares.count.formatted()) five-kilometre square\(squares.count == 1 ? "" : "s"). Blank doesn’t mean absent — only that nobody recorded it there."
+        return "Recorded at \(sites.formatted()) site\(sites == 1 ? "" : "s") in \(squares.count.formatted()) five-kilometre square\(squares.count == 1 ? "" : "s"). It may also grow where nobody has recorded it."
     }
 
     // MARK: Facts
@@ -515,7 +515,7 @@ struct GroupList: View {
                                              entries: s.rest, context: context, metric: .none)
                         }
                     }
-                    Text("The description names the group as a whole; the Understorey Network profiles its species separately.")
+                    Text("The description mentions the whole group. The Understorey Network has a separate page for each species.")
                         .font(.caption)
                         .foregroundStyle(DesignColor.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)

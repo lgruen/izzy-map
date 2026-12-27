@@ -5,7 +5,6 @@ import Foundation
 import IzzyKit
 
 nonisolated enum PlantIDFailure: Error { case model(String), prediction(String), damaged(String), noSpace(Int64) }
-nonisolated enum PlantIDFiles { static let encoderProgram = "main.mlirb" }
 
 @main struct Check {
     static func floats(_ path: String) throws -> [Float] {
@@ -15,14 +14,15 @@ nonisolated enum PlantIDFiles { static let encoderProgram = "main.mlirb" }
     static func main() async throws {
         let a = CommandLine.arguments, asset = URL(filePath: a[1])
         func ms(_ t: ContinuousClock.Instant) -> Int { Int(t.duration(to: .now) / .milliseconds(1)) }
+        let c0 = ContinuousClock.now
+        print("chip \(PlantIDEncoder.chip ?? "?"), asked in \(c0.duration(to: .now))")
         let scorer = try PlantIDModel(directory: URL(filePath: a[2]))
         var encoder: (any PlantEncoding)!
         await PlantIDEncoder.forget()
         for name in ["first load", "later load"] {
             let known = PlantIDEncoder.isPrepared(asset), t = ContinuousClock.now
             encoder = nil
-            encoder = try await PlantIDEncoder.load(asset, manifest: asset.pathExtension == "aimodelc"
-                ? asset.deletingLastPathComponent().appending(path: "manifest.json") : URL(filePath: a[2]).appending(path: "pipeline.json"))
+            encoder = try await PlantIDEncoder.load(asset, manifest: asset.deletingLastPathComponent().appending(path: "manifest.json"))
             _ = try await encoder.embedding(PlantIDEncoder.blank)
             print("\(name): \(ms(t)) ms with a prediction (prepared before: \(known))")
         }

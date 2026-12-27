@@ -25,8 +25,8 @@ public struct SearchIndex: Sendable {
     /// version mismatch is this build's for good ("Update the app to
     /// search"); anything else is a damaged install.
     public static func failureMessage(for error: any Error) -> String {
-        if case DataError.unsupportedVersion = error { return "Update the app to search" }
-        return "Place names aren’t available — reinstall IzzyMap if this persists"
+        if case DataError.unsupportedVersion = error { return "Update IzzyMap to use search" }
+        return "Search isn’t working. Close IzzyMap and open it again. If that doesn’t help, tell Leo."
     }
 
     /// `built` dates and attribution lines of the two files.

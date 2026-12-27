@@ -170,7 +170,7 @@ struct ExtrasDownloadsTests {
         d.start(.sheets, items: Self.items(3))
         await finish(d, .sheets)
         #expect(d.jobs[.sheets]?.batch.phase == .stopped(.offline))
-        #expect(d.jobs[.sheets]?.batch.statusText == "Stopped — needs reception. What arrived is kept.")
+        #expect(d.jobs[.sheets]?.batch.statusText == "Stopped. Connect to the internet to continue.")
         #expect(storage.storedNames(.sheets) == ["s0.pdf"])
     }
 
@@ -499,9 +499,9 @@ struct DocumentStoreTests {
         let sheet = Self.sheet
         #expect(DocumentError.cancelled.message(for: sheet, device: "iPhone", sheetsTotal: nil) == nil)
         #expect(DocumentError.offline.message(for: sheet, device: "iPhone", sheetsTotal: 446_000_000)?
-            .contains("get all sheets (446\u{00A0}MB) in Storage") == true)
-        #expect(DocumentError.gone.message(for: sheet, device: "iPhone", sheetsTotal: nil) == "This data sheet is no longer published by the council.")
-        #expect(DocumentError.notPDF.message(for: sheet, device: "iPhone", sheetsTotal: nil)?.contains("Wi-Fi login page") == true)
+            .contains("download all data sheets (446\u{00A0}MB) in Storage") == true)
+        #expect(DocumentError.gone.message(for: sheet, device: "iPhone", sheetsTotal: nil) == "The council no longer provides this data sheet.")
+        #expect(DocumentError.notPDF.message(for: sheet, device: "iPhone", sheetsTotal: nil)?.contains("sign-in page") == true)
     }
 
     static let report = DocumentRef.soilReport(
@@ -556,10 +556,10 @@ struct DocumentStoreTests {
     @Test func soilReportMessages() {
         let doc = Self.report
         #expect(DocumentError.offline.message(for: doc, device: "iPad", sheetsTotal: 29_784_161)
-            == "This soil report isn’t on the iPad yet — open it once while online, or get all soil reports (30\u{00A0}MB) in Storage.")
+            == "You’re offline, and this soil report isn’t on your iPad yet. Open it when you’re online, or download all soil reports (30\u{00A0}MB) in Storage.")
         #expect(DocumentError.gone.message(for: doc, device: "iPhone", sheetsTotal: nil)?.contains("soil report") == true)
         #expect(DocumentError.timedOut.message(for: doc, device: "iPhone", sheetsTotal: nil)
-            == "Fetching the soil report took too long — try again on Wi-Fi.")
+            == "The soil report took too long to download. Try again when you have a better connection.")
         for error in [DocumentError.offline, .gone, .timedOut] {
             let text = error.message(for: doc, device: "iPhone", sheetsTotal: nil) ?? ""
             #expect(!text.contains("chapter") && !text.contains("description") && !text.contains("data sheet"))

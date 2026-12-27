@@ -51,9 +51,9 @@ nonisolated enum PinPhotoPipeline {
         case notOnDevice
         var errorDescription: String? {
             switch self {
-            case .notAnImage: "Not a photo IzzyMap can read."
+            case .notAnImage: "IzzyMap can’t open this type of photo."
             case .encodeFailed: "The photo couldn’t be saved."
-            case .notOnDevice: "That photo isn’t on this device — it needs a connection to download."
+            case .notOnDevice: "This photo is in iCloud. Connect to the internet to download it, then try again."
             }
         }
     }

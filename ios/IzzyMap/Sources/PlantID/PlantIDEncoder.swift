@@ -10,8 +10,9 @@ nonisolated protocol PlantEncoding: Sendable {
     func embedding(_ tensor: [Float]) async throws -> [Float]
 }
 
-/// The image encoder (BioCLIP 2.5, 8-bit weights) as Core AI runs it, on
-/// the GPU (pipeline/plantid/export_coreai.py).
+/// The image encoder (BioCLIP 2.5, 8-bit weights) as Core AI runs it: compiled
+/// ahead of time for this chip's Neural Engine (`EncoderFiles`), which takes
+/// the default options.
 ///
 /// Why not Core ML on the Neural Engine, as before 2026-12-27: that compiles
 /// the whole network for the chip (Leo saw minutes on the iPhone 16e) and
@@ -25,7 +26,7 @@ nonisolated protocol PlantEncoding: Sendable {
 /// `-plantIDFake` stands in.
 nonisolated enum PlantIDEncoder {
     /// Diagnostics' name for how the encoder runs.
-    static let runtime = "Core AI, GPU"
+    static let runtime = "Core AI, compiled ahead of time"
 
     /// An all-zero input (the warm-up prediction).
     static let blank = [Float](repeating: 0, count: 3 * PlantIDPreprocess.size * PlantIDPreprocess.size)
@@ -61,20 +62,13 @@ nonisolated enum PlantIDEncoder {
     #if canImport(CoreAI)
     private static let logger = Logger(subsystem: "org.gruenschloss.izzymap", category: "PlantID")
 
-    /// The portable model on the GPU; one compiled for this chip
-    /// (`PlantIDPrecompiled`) runs on the Neural Engine, which takes the
-    /// default options.
-    private static func options(_ url: URL) -> SpecializationOptions {
-        url.pathExtension == "aimodelc" ? .default : SpecializationOptions(preferredComputeUnitKind: .gpu)
-    }
-
-    /// Core AI's name for this device's chip.
-    static var architecture: String? { AIModel.deviceArchitectureName }
+    /// Core AI's name for this device's chip ("h17p"): which pack it needs.
+    static var chip: String? { AIModel.deviceArchitectureName }
 
     /// The system holds this model ready for this device (else the next load
     /// prepares it first: a new model, or iOS was updated).
     static func isPrepared(_ url: URL) -> Bool {
-        (try? AIModelCache.default.model(for: url, options: options(url))) != nil
+        (try? AIModelCache.default.model(for: url, options: .default)) != nil
     }
 
     /// Prepares the model for this device unless that is done. `manifest`:
@@ -90,7 +84,7 @@ nonisolated enum PlantIDEncoder {
         // therefore goes before this one is made
         forgetNow()
         try checkBeforePreparing(url, manifest: manifest)
-        _ = try await AIModel.specialize(contentsOf: url, options: options(url), cache: .default, cachePolicy: .persistent)
+        _ = try await AIModel.specialize(contentsOf: url, options: .default, cache: .default, cachePolicy: .persistent)
     }
 
     /// Preparing, loading and forgetting take turns: a `deleteAll` between
@@ -117,7 +111,7 @@ nonisolated enum PlantIDEncoder {
     private static func loadNow(_ url: URL, manifest: URL) async throws -> any PlantEncoding {
         do {
             try await prepareNow(url, manifest: manifest)
-            let model = try await AIModel(contentsOf: url, options: options(url))
+            let model = try await AIModel(contentsOf: url, options: .default)
             guard let name = model.functionNames.first, let function = try model.loadFunction(named: name) else {
                 throw PlantIDFailure.model("no function in the encoder")
             }
@@ -157,7 +151,9 @@ nonisolated enum PlantIDEncoder {
         }
     }
     #else
-    static var architecture: String? { nil }
+    /// The simulator stands in for an iPhone 16e (it has no Core AI);
+    /// `-chip h99p`: for a phone without an encoder.
+    static var chip: String? { UserDefaults.standard.string(forKey: "chip") ?? "h17p" }
     static func isPrepared(_ url: URL) -> Bool { true }
     static func prepare(_ url: URL, manifest: URL) async throws {}
     static func load(_ url: URL, manifest: URL) async throws -> any PlantEncoding {

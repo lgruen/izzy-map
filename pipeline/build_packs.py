@@ -21,9 +21,7 @@ entry sizes are checked against data/ from `aa list`.
 
 `plantid` is staged first (`"stage": "plantid"`): its files come from
 pipeline/cache/plantid/ship (build_ship.py), each SHA-256-checked against
-ship/pipeline.json, hard-linked into <out>/stage-plantid/plantid/, the
-encoder's Core AI asset (export_coreai.py, a folder) included: its files are
-checked against pipeline.json's `encoder.files`, which the app checks too.
+ship/pipeline.json, hard-linked into <out>/stage-plantid/plantid/.
 
 `refphotos` is staged too (`"stage": "refphotos"`): build_refphotos_v2.py's
 pack folder, checked against its index.json, hard-linked into
@@ -61,7 +59,6 @@ TABLE = REPO / "pipeline" / "asset_packs.json"
 POLICIES = {"essential", "prefetch", "onDemand"}
 SHIP = REPO / "pipeline" / "cache" / "plantid" / "ship"
 REFPHOTOS = REPO / "pipeline" / "cache" / "plantid" / "refphotos" / "pack-v2" / "refphotos"
-PLANTID_ENCODER = "PlantEncoder-w8.aimodel"
 ENV = {**os.environ, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin:" + os.environ.get("PATH", "")}
 
 
@@ -91,9 +88,9 @@ def check_app_mirror(table: list[dict]) -> None:
         other = block and re.search(r"static let packPaths = \[(.*?)\]", block.group(1), re.S)
         if other:
             app[pack_id] = sorted(app.get(pack_id, []) + re.findall(r'"([^"]+)"', other.group(1)))
-    chips = re.search(r"static let architectures = \[(.*?)\]", packs_swift)
-    for chip in re.findall(r'"([^"]+)"', chips.group(1)) if chips else []:
-        app[f"encoder-{chip}"] = [f"encoder-{chip}/"]
+    for pid in raw.values():  # `EncoderFiles.packPaths`
+        if pid.startswith("encoder-"):
+            app[pid] = [f"{pid}/", f"{pid}/manifest.json"]
     want = {p["id"]: sorted(p["files"]) for p in table}
     if app != want:
         diff = {k: (want.get(k), app.get(k)) for k in set(app) | set(want) if want.get(k) != app.get(k)}
@@ -165,7 +162,7 @@ def present(pack: dict, root: Path) -> list[str]:
 
 def stage_plantid(out: Path, ship: Path) -> Path:
     """<out>/stage-plantid/plantid/: the ship/ tables (sha256 = pipeline.json)
-    and the encoder hard-linked. Returns the stage root."""
+    hard-linked. Returns the stage root."""
     root = out / "stage-plantid"
     dest = root / "plantid"
     dest.mkdir(parents=True, exist_ok=True)
@@ -175,27 +172,18 @@ def stage_plantid(out: Path, ship: Path) -> Path:
     # pipeline.json's `files` = exactly the packed tables: the app checks
     # each packed file's size against it (PackIntegrity.plantID), so a
     # pack must never list a file it doesn't carry, nor carry one unlisted
-    packed = {n for n in wanted if n != "pipeline.json" and "/" not in n and n != PLANTID_ENCODER}
+    packed = {n for n in wanted if n != "pipeline.json" and "/" not in n}
     recorded = set(pipe.get("files", {}))
     if recorded != packed:
         sys.exit(f"plantid: ship/pipeline.json `files` {sorted(recorded)} != the packed tables {sorted(packed)} "
                  f"(only in pipeline.json: {sorted(recorded - packed)}; only packed: {sorted(packed - recorded)})")
-    encoder = {f"{PLANTID_ENCODER}/{n}": v for n, v in pipe["encoder"].get("files", {}).items()}
-    asset = ship / "encoder" / PLANTID_ENCODER
-    if not encoder or {f"{PLANTID_ENCODER}/{p.relative_to(asset)}" for p in asset.rglob("*") if p.is_file()} != set(encoder):
-        sys.exit("plantid: the encoder's files aren't the ones ship/pipeline.json records (run export_coreai.py)")
-    if pipe["encoder"].get("checked", {}).get("sha256") != pipe["encoder"]["files"]["main.mlirb"]["sha256"]:
-        sys.exit("plantid: this encoder hasn't been checked (run pipeline/plantid/coreai_check.py)")
-    # a previous model's files — gone from a -dataDir run too, and the
-    # encoder folder is packed whole
+    # a previous model's files — gone from a -dataDir run too
     for old in dest.iterdir():
         if old.is_dir():
             shutil.rmtree(old)
         elif old.name not in wanted:
             old.unlink()
-    (dest / PLANTID_ENCODER).mkdir()
     jobs = [(ship / n, n, pipe["files"].get(n)) for n in sorted(packed)] + [(ship / "pipeline.json", "pipeline.json", None)]
-    jobs += [(ship / "encoder" / n, n, v) for n, v in encoder.items()]
     for src, name, want in jobs:
         dst = dest / name
         if not src.is_file():
@@ -214,7 +202,7 @@ def stage_plantid(out: Path, ship: Path) -> Path:
 def stage_encoder(out: Path, ship: Path, pid: str) -> Path:
     """<out>/stage-encoder/<pid>/: compile_coreai.py's output for one chip,
     every file at the hash its manifest.json gives, compiled from the very
-    encoder the plantid pack ships. Returns the stage root."""
+    encoder ship/pipeline.json records. Returns the stage root."""
     src, root = ship / "precompiled" / pid, out / "stage-encoder"
     m = json.loads((src / "manifest.json").read_text())["encoder"]
     if not m["git"]["plantid_clean"]:

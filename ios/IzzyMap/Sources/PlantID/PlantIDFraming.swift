@@ -159,11 +159,11 @@ struct PlantIDFraming: View {
             ProgressView()
                 .tint(.white)
                 .controlSize(.large)
-            Text(session.preparing ? (session.firstLoad ? "Preparing the identifier for this phone" : "Loading the identifier…") : "Identifying…")
+            Text(session.preparing ? "Getting ready…" : "Identifying…")
                 .font(.headline)
                 .foregroundStyle(.white)
             if session.preparing, session.firstLoad {
-                Text("Only once after each update of the model or iOS.")
+                Text("This takes longer the first time.")
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.8))
             }
@@ -177,24 +177,26 @@ struct PlantIDFraming: View {
 
     private var bar: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Frame one plant — only the square is identified. Drag to move, pinch to zoom.")
+            Text("Move and zoom the photo so that one plant fills the square.")
                 .font(.subheadline)
                 .foregroundStyle(DesignColor.ink)
                 .fixedSize(horizontal: false, vertical: true)
             // pipeline/plantid/notes/preprocessing.md: a single leaf, a bud
             // or a patch of bark loses 15–25 points against flowers
-            Label("Frame flowers or a whole branch — not a single leaf or bark", systemImage: "camera.macro")
+            Label("Flowers or a whole branch work better than a single leaf or bark", systemImage: "camera.macro")
                 .font(.footnote)
                 .foregroundStyle(DesignColor.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("plant-id-framing-hint")
             if presence == .missing {
                 PlantIDModelStatus(packs: packs)
+            } else if case let .unsupported(chip) = presence {
+                PlantIDUnsupported(chip: chip)
             } else if presence == .checking {
                 // why Identify is still dimmed (a moment after launch)
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Loading the identifier…")
+                    Text("Getting ready…")
                         .font(.footnote)
                         .foregroundStyle(DesignColor.secondaryInk)
                 }

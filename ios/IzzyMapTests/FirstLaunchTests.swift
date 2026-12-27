@@ -3,12 +3,13 @@ import IzzyKit
 import Testing
 @testable import IzzyMap
 
-/// First launch (docs/DESIGN.md §3 "States"): the "Maps arriving" chip, the
+/// First launch (docs/DESIGN.md §3 "States"): the "Maps downloading" chip, the
 /// one-time welcome, and the calm coastline while topo isn't here offline.
 @MainActor
 struct FirstLaunchTests {
     private func states(_ pairs: [Pack: PackState]) -> [Pack: PackState] {
         var s = Dictionary(uniqueKeysWithValues: Pack.allCases.map { ($0, PackState.notInstalled) })
+        s[.encoderH17p] = .installed
         for (k, v) in pairs { s[k] = v }
         return s
     }
@@ -24,6 +25,21 @@ struct FirstLaunchTests {
         #expect(CoreArrival.of(states: more, sizes: sizes, resolved: true, canFetch: true, online: true) == nil)
     }
 
+    /// No encoder for this chip (the iPad): plant ID is never "arriving".
+    @Test func withoutAnEncoderPlantIDIsNotAwaited() {
+        #expect(CoreArrival.core(encoder: .encoderH17p).contains(.plantid))
+        #expect(!CoreArrival.core(encoder: nil).contains(.plantid))
+    }
+
+    /// The encoder is a core pack too: without it nothing can be identified.
+    @Test func theEncoderAloneIsPlantIDArriving() throws {
+        let s = states([.vector: .installed, .topo: .installed, .relief: .installed, .plantid: .installed,
+                        .encoderH17p: .downloading(0.5)])
+        let arrival = try #require(CoreArrival.of(states: s, sizes: sizes, resolved: true, canFetch: true, online: true))
+        #expect(arrival.missing == [.encoderH17p] && arrival.text == "Plant ID downloading · 50\u{00A0}%")
+        #expect(arrival.spoken.hasPrefix("Plant identification downloading"))
+    }
+
     /// The reference photos never hold up the chip: Identify works without
     /// them; with the model missing too, the chip names plant ID alone.
     @Test func referencePhotosDontHoldUpTheChip() throws {
@@ -34,7 +50,7 @@ struct FirstLaunchTests {
         model[.plantid] = .downloading(0.5)
         let arrival = try #require(CoreArrival.of(states: model, sizes: sizes, resolved: true, canFetch: true, online: true))
         #expect(arrival.missing == [.plantid])
-        #expect(arrival.text == "Plant ID arriving · 50\u{00A0}%")
+        #expect(arrival.text == "Plant ID downloading · 50\u{00A0}%")
     }
 
     /// A core pack here but unusable: no Retry (none helps), "Fix" — the
@@ -62,7 +78,7 @@ struct FirstLaunchTests {
         let a = try #require(CoreArrival.of(states: s, sizes: sizes, resolved: true, canFetch: true, online: true))
         guard case let .arriving(f?) = a.phase else { Issue.record("\(a.phase)"); return }
         #expect(abs(f - 1130.0 / 3300) < 1e-9)
-        #expect(a.text == "Maps arriving · 34\u{00A0}%")
+        #expect(a.text == "Maps downloading · 34\u{00A0}%")
         #expect(a.missing == [.topo, .relief, .plantid])
         #expect(a.spoken.hasPrefix("The topographic map, relief shading"))
     }
@@ -71,7 +87,7 @@ struct FirstLaunchTests {
         let paused = states([.vector: .installed, .topo: .paused])
         let offline = try #require(CoreArrival.of(states: paused, sizes: sizes, resolved: true, canFetch: true, online: false))
         #expect(offline.phase == .waiting(offline: true))
-        #expect(offline.text == "Maps arrive when online")
+        #expect(offline.text == "Maps will download when online")
         let byIOS = try #require(CoreArrival.of(states: paused, sizes: sizes, resolved: true, canFetch: true, online: true))
         #expect(byIOS.phase == .waiting(offline: false))
         let failed = try #require(CoreArrival.of(states: states([.vector: .installed, .topo: .failed("x")]),
@@ -83,16 +99,16 @@ struct FirstLaunchTests {
                                                                 .plantid: .downloading(0.5), .refphotos: .installed]),
                                                 sizes: sizes, resolved: true, canFetch: true, online: true))
         // its OWN progress: the maps already here don't count
-        #expect(model.text == "Plant ID arriving · 50\u{00A0}%")
+        #expect(model.text == "Plant ID downloading · 50\u{00A0}%")
         // something still moving wins over a failure elsewhere; no figure
         // until a download reports one
         let mixed = states([.vector: .installed, .topo: .failed("x"), .relief: .downloading(nil)])
         let moving = CoreArrival.of(states: mixed, sizes: sizes, resolved: true, canFetch: true, online: true)
-        #expect(moving?.phase == .arriving(nil) && moving?.text == "Maps arriving")
+        #expect(moving?.phase == .arriving(nil) && moving?.text == "Maps downloading")
     }
 
     /// Leo's iPhone, 2026-11-04: maps in, plant ID not on the server — the
-    /// chip read "Plant ID arriving · 83 %" (the maps' share of the core
+    /// chip read "Plant ID downloading · 83 %" (the maps' share of the core
     /// bytes) and never moved. Nothing reporting progress shows no figure,
     /// and a pack the App Store doesn't offer raises no chip at all.
     @Test func noPhantomPercentages() throws {
@@ -100,7 +116,7 @@ struct FirstLaunchTests {
         var asked = maps
         asked[.plantid] = .notInstalled
         let queued = try #require(CoreArrival.of(states: states(asked), sizes: sizes, resolved: true, canFetch: true, online: true))
-        #expect(queued.phase == .queued && queued.text == "Plant ID not here yet")
+        #expect(queued.phase == .queued && queued.text == "Plant ID waiting to download")
         var unpublished = maps
         unpublished[.plantid] = .unpublished
         #expect(CoreArrival.of(states: states(unpublished), sizes: sizes, resolved: true, canFetch: true, online: true) == nil)
@@ -108,12 +124,12 @@ struct FirstLaunchTests {
         var failed = maps
         failed[.plantid] = .failed("No asset pack with the ID “plantid” was found.")
         let retry = try #require(CoreArrival.of(states: states(failed), sizes: sizes, resolved: true, canFetch: true, online: true))
-        #expect(retry.phase == .failed && retry.text == "Plant ID didn’t finish · Retry")
+        #expect(retry.phase == .failed && retry.text == "Plant ID didn’t download · Retry")
         // the model downloading: ITS progress (40 %), not 83 % + its share
         var moving = maps
         moving[.plantid] = .downloading(0.4)
         #expect(CoreArrival.of(states: states(moving), sizes: sizes, resolved: true, canFetch: true, online: true)?.text
-            == "Plant ID arriving · 40\u{00A0}%")
+            == "Plant ID downloading · 40\u{00A0}%")
         // a failed map beside a downloading model: only the download counts
         var both = states([.vector: .installed, .relief: .installed, .topo: .failed("x"), .plantid: .downloading(0.4)])
         both[.aerial] = .downloading(0.9)

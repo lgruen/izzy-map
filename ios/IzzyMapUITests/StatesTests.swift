@@ -148,6 +148,7 @@ final class StatesTests: XCTestCase {
                                  "-openStorage", "YES"], hobart11, 4, nil),
             ("plantid-model-unpublished", ["-fakePacks", "vector,topo,relief,refphotos,plantid=unpublished",
                                            "-debugPlantID", "YES"], hobart11, 5, nil),
+            ("plantid-chip-unsupported", ["-fakePacks", "vector,topo,relief,plantid,refphotos", "-chip", "h99p", "-debugPlantID", "YES"], hobart11, 5, nil),
             ("plantid-model-missing", ["-fakePacks", "vector,topo,relief", "-debugPlantID", "YES"], hobart11, 5, nil),
             ("plantid-model-arriving", ["-fakePacks", "vector,topo,relief,refphotos,plantid=downloading:0.42",
                                         "-fakePackSeconds", "900", "-debugPlantID", "YES"], hobart11, 5, nil),

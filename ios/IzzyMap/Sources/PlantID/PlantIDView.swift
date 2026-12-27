@@ -1,5 +1,6 @@
 import CoreLocation
 import IzzyKit
+import os
 import PhotosUI
 import SwiftUI
 
@@ -22,7 +23,7 @@ nonisolated enum PlantIDRoute: Hashable, Sendable {
 /// Identify a plant (docs/NATIVE_PLAN.md §4, DESIGN.md "Plant ID"): take
 /// or pick a photo → frame the plant in a square → the answer ladder, her
 /// crop beside each candidate's photo. Everything runs on the device; the
-/// model (the `plantid` pack) loads when this screen opens and goes when
+/// model (`Pack.identifier`) loads when this screen opens and goes when
 /// it closes.
 struct PlantIDView: View {
     let model: AppModel
@@ -32,7 +33,7 @@ struct PlantIDView: View {
 
     private var packs: PackStore { model.shared.packs }
     private var source: PlantIDSource? { PlantIDSession.source(packs: packs) }
-    private var presence: PlantIDModelPresence { .of(hasSource: source != nil, resolved: packs.isResolved) }
+    private var presence: PlantIDModelPresence { .of(hasSource: source != nil, resolved: packs.isResolved, chip: PlantIDEncoder.chip) }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -140,7 +141,8 @@ struct PlantIDView: View {
         case .logDeleted:
             if let log = model.plantLog { PlantLogDeleted(store: log) }
         case .credits:
-            PlantIDCreditsView(source: source, presence: presence)
+            PlantIDCreditsView(source: source, presence: presence,
+                               tables: { if case let .files(dir, _)? = source { dir } else { packs.plantIDDirectory } }())
         case .diagnostics:
             PackDiagnosticsView(packs: packs)
         }
@@ -179,9 +181,14 @@ nonisolated enum PlantIDModelPresence: Equatable, Sendable {
     case checking
     /// Looked up, and not usable here: `PlantIDModelStatus` says why.
     case missing
+    /// This device's chip has no encoder pack (`EncoderFiles`): no download
+    /// helps, an app update has to add it.
+    case unsupported(chip: String)
 
-    static func of(hasSource: Bool, resolved: Bool) -> Self {
-        hasSource ? .here : resolved ? .missing : .checking
+    var isUnsupported: Bool { if case .unsupported = self { true } else { false } }
+
+    static func of(hasSource: Bool, resolved: Bool, chip: String?) -> Self {
+        hasSource ? .here : Pack.encoder(chip: chip) == nil ? .unsupported(chip: chip ?? "unknown") : resolved ? .missing : .checking
     }
 }
 
@@ -221,29 +228,36 @@ struct PlantIDCapture: View {
                         .font(.title2.weight(.semibold))
                         .foregroundStyle(DesignColor.ink)
                         .accessibilityAddTraits(.isHeader)
-                    Text("Photograph one plant — a leaf, a flower or the whole shrub. IzzyMap suggests what it is, on this \(DeviceNoun.current), offline.")
-                        .font(.body)
-                        .foregroundStyle(DesignColor.secondaryInk)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 420)
-                }
-                VStack(spacing: 12) {
-                    if cameraAvailable {
-                        Button {
-                            session.cameraOpen = true
-                            showCamera = true
-                        } label: {
-                            Label("Take a Photo", systemImage: "camera")
-                                .frame(maxWidth: 320, minHeight: 36)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(DesignColor.ink)
-                        .foregroundStyle(Color(uiColor: .systemBackground))
-                        .accessibilityIdentifier("plant-id-camera")
+                    if !presence.isUnsupported {
+                        Text("Take or choose a photo of a plant, and IzzyMap will suggest what it is. It works offline.")
+                            .font(.body)
+                            .foregroundStyle(DesignColor.secondaryInk)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 420)
                     }
-                    libraryButton
                 }
-                .controlSize(.large)
+                if case let .unsupported(chip) = presence {
+                    PlantIDUnsupported(chip: chip)
+                        .frame(maxWidth: 420)
+                } else {
+                    VStack(spacing: 12) {
+                        if cameraAvailable {
+                            Button {
+                                session.cameraOpen = true
+                                showCamera = true
+                            } label: {
+                                Label("Take a Photo", systemImage: "camera")
+                                    .frame(maxWidth: 320, minHeight: 36)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(DesignColor.ink)
+                            .foregroundStyle(Color(uiColor: .systemBackground))
+                            .accessibilityIdentifier("plant-id-camera")
+                        }
+                        libraryButton
+                    }
+                    .controlSize(.large)
+                }
                 if loading {
                     ProgressView("Opening the photo…")
                 }
@@ -304,8 +318,8 @@ struct PlantIDCapture: View {
     /// The picker gave no photo. Offline the likely reason is "Optimise
     /// iPhone Storage": the full photo is only in iCloud.
     static func unopened(online: Bool) -> String {
-        online ? "That photo couldn’t be opened."
-            : "That photo couldn’t be opened. If the full photo is only in iCloud, it needs reception first."
+        online ? "This photo couldn’t be opened. Try another one."
+            : "This photo couldn’t be opened. It may be in iCloud. Try again when you’re online, or choose another photo."
     }
 
     private var label: some View {
@@ -357,13 +371,62 @@ struct PlantIDCapture: View {
     }
 }
 
-/// "The model isn't here yet" with a one-tap Get (the `plantid` pack is
-/// prefetched with the install, so this mostly shows its progress).
+/// This chip has no encoder pack: said plainly instead of photo buttons
+/// that lead nowhere.
+struct PlantIDUnsupported: View {
+    let chip: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label {
+                Text("Plant identification isn’t available on this \(DeviceNoun.current)")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(DesignColor.ink)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle")
+                    .foregroundStyle(DesignColor.secondaryInk)
+            }
+            Text(DeviceNoun.current == "iPad" ? "This version of IzzyMap can’t identify plants on this iPad model. Everything else works as usual."
+                : "This version of IzzyMap doesn’t support this iPhone model. Check TestFlight for an update. Everything else works as usual.")
+                .font(.footnote)
+                .foregroundStyle(DesignColor.secondaryInk)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay { Rectangle().strokeBorder(DesignColor.keyline.opacity(0.5), lineWidth: 0.5) }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("plant-id-unsupported")
+        .onAppear {
+            Logger(subsystem: "org.gruenschloss.izzymap", category: "PlantID").fault("no encoder pack for chip \(chip, privacy: .public)")
+        }
+    }
+}
+
+/// "The model isn't here yet" with a one-tap Get (the packs come with the
+/// install, so this mostly shows their progress). Two packs, one message:
+/// about the one that needs something, else the one still coming.
 struct PlantIDModelStatus: View {
     let packs: PackStore
 
+    private var missing: [Pack] { Pack.identifier.filter { !packs.state($0).isInstalled } }
+
+    private var pack: Pack {
+        func first(_ of: (Pack) -> Bool) -> Pack? { missing.first(where: of) }
+        return first { packs.unusable[$0] != nil } ?? first { if case .failed = packs.state($0) { true } else { false } }
+            ?? first { packs.state($0) == .unpublished } ?? first { packs.state($0) == .paused }
+            ?? first { if case .downloading = packs.state($0) { true } else { false } } ?? missing.first ?? .plantid
+    }
+
+    /// A tap also moves one that waits behind the maps to the front.
+    private func getMissing() {
+        for p in missing.reversed() { if packs.queuePosition(p) != nil { packs.resume(p) } else { packs.fetch(p) } }
+    }
+
+    private var waitsForMaps: Bool { packs.queuePosition(pack) != nil }
+
     var body: some View {
-        let state = packs.state(.plantid)
+        let state = packs.state(pack)
         VStack(alignment: .leading, spacing: 8) {
             Label {
                 Text(headline(state))
@@ -383,7 +446,7 @@ struct PlantIDModelStatus: View {
                 if let f {
                     ProgressView(value: f)
                         .tint(DesignColor.ink)
-                        .accessibilityLabel("Downloading the model, \(Int(f * 100)) percent")
+                        .accessibilityLabel("Downloading, \(Int(f * 100)) percent")
                 } else {
                     ProgressView().tint(DesignColor.ink)
                 }
@@ -391,7 +454,7 @@ struct PlantIDModelStatus: View {
                 // an unusable pack: no request can help (the detail says the fix)
                 if packs.canFetch, unusable == nil {
                     Button {
-                        packs.fetch(.plantid)
+                        getMissing()
                     } label: {
                         Label(getTitle, systemImage: "arrow.down.circle")
                     }
@@ -401,14 +464,14 @@ struct PlantIDModelStatus: View {
                     .accessibilityIdentifier("plant-id-get-model")
                 }
             case .paused:
-                Button("Resume") { packs.resume(.plantid) }
+                Button("Resume") { packs.resume(pack) }
                     .buttonStyle(.bordered)
                     .tint(DesignColor.ink)
             case .unpublished:
                 // the catalogue on the device may predate the upload: a tap
                 // asks the server again (PackStore refreshes it on "not found")
                 if packs.canFetch {
-                    Button("Check Again") { packs.fetch(.plantid) }
+                    Button("Check Again") { getMissing() }
                         .buttonStyle(.bordered)
                         .tint(DesignColor.ink)
                         .accessibilityIdentifier("plant-id-check-again")
@@ -425,8 +488,8 @@ struct PlantIDModelStatus: View {
     }
 
     private var getTitle: String {
-        let bytes = packs.downloadSizes[.plantid] ?? PackSizes.nominal[.plantid] ?? 0
-        return bytes > 0 ? "Get the model · \(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))" : "Get the model"
+        let bytes = missing.reduce(0) { $0 + (packs.downloadSizes[$1] ?? PackSizes.nominal[$1] ?? 0) }
+        return bytes > 0 ? "Download · \(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))" : "Download"
     }
 
     private func symbol(_ s: PackState) -> String {
@@ -440,48 +503,48 @@ struct PlantIDModelStatus: View {
     }
 
     /// An older model on the device (v1), its replacement on its way.
-    private var updating: Bool { packs.outdated.contains(.plantid) }
+    private var updating: Bool { packs.outdated.contains(pack) }
 
     /// Here, but unusable (cut short, or iOS won't open it).
-    private var unusable: PackStore.Unusable? { packs.unusable[.plantid] }
+    private var unusable: PackStore.Unusable? { packs.unusable[pack] }
 
     private func headline(_ s: PackState) -> String {
         switch unusable {
-        case .incomplete?: return "The identification model is incomplete on this \(DeviceNoun.current)"
-        case .blocked?: return "iOS won't open the identification model"
+        case .incomplete?: return "Plant identification didn’t download correctly"
+        case .blocked?: return "Plant identification can’t be opened"
         case nil: break
         }
         if updating {
-            if case let .downloading(f?) = s { return "Model update on its way · \(StorageText.percent(f))" }
-            return "Model update on its way"
+            if case let .downloading(f?) = s { return "Updating plant identification · \(StorageText.percent(f))" }
+            return "Updating plant identification…"
         }
         return switch s {
-        case let .downloading(f?): "Getting the identification model · \(StorageText.percent(f))"
-        case .downloading: "Getting the identification model…"
-        case .paused: "The model download is paused"
-        case .failed: "The model download didn’t finish"
-        case .installed: "The identification model is on this \(DeviceNoun.current)"
-        case .notInstalled: "The identification model isn’t on this \(DeviceNoun.current) yet"
-        case .unpublished: "The identification model isn’t published for this version yet"
+        case let .downloading(f?): "Downloading plant identification · \(StorageText.percent(f))"
+        case .downloading: "Downloading plant identification…"
+        case .paused: "Download paused"
+        case .failed: "Plant identification didn’t download"
+        case .installed: "Plant identification is ready"
+        case .notInstalled: waitsForMaps ? "Plant identification is waiting to download" : "Plant identification hasn’t downloaded yet"
+        case .unpublished: "Plant identification isn’t available yet"
         }
     }
 
     private func detail(_ s: PackState) -> String {
         if unusable != nil {
-            return "To fix it, delete IzzyMap and install it again from TestFlight — the model then downloads again."
+            return "Go to Layers, then Offline maps & storage, to see how to fix it."
         }
         if updating, s != .paused {
-            return "This \(DeviceNoun.current) has an older identification model; the new one downloads by itself. You can take or choose the photo now — Identify works once it’s in."
+            return "You can take or choose a photo now, and identify it when the update has finished."
         }
         return switch s {
-        case .downloading: "You can take or choose the photo now; Identify works once it’s in."
-        case .paused: Connectivity.shared.online ? "iOS paused it; it carries on by itself." : "It carries on by itself when there’s reception."
+        case .downloading: "You can take or choose a photo now, and identify it when the download has finished."
+        case .paused: Connectivity.shared.online ? "It will continue automatically." : "It will continue when you’re online."
         case let .failed(why): why
         case .installed: ""
-        case .unpublished: "It will download by itself once it’s published."
+        case .unpublished: "It will download automatically when it’s ready."
         case .notInstalled: packs.canFetch
-            ? "Identification runs on the \(DeviceNoun.current), so it needs its model once, over Wi-Fi."
-            : "This build can’t download it."
+            ? (waitsForMaps ? "It will start after the current download. Tap Download to start it sooner." : "After you download it, you can identify plants without an internet connection.")
+            : "This test version can’t download it."
         }
     }
 }
@@ -517,8 +580,8 @@ struct PlantIDNoProfile: View {
 
     private var explanation: String {
         label.isTasmanian
-            ? "IzzyMap’s plant pages come from the Understorey Network Tasmania database, which has no page for this species. Many of these are mosses, liverworts, weeds or names the database spells differently."
-            : "The guide covers Tasmania’s plants; this one grows elsewhere in Australia. IzzyMap recognises it from photos taken across the country — compare your photo with the reference before relying on the name."
+            ? "There’s no page for this plant. IzzyMap’s plant pages come from the Understorey Network Tasmania database, which doesn’t cover every species."
+            : "There’s no page for this plant because IzzyMap’s plant pages only cover Tasmania. Compare your photo with the reference photo before you rely on the name."
     }
 
     var body: some View {

@@ -362,7 +362,7 @@ milestones, map-proof results); the design brief and language is
   written by the pipeline (facts only — LICENSING.md §1).
 - **Packs (milestone 5, NATIVE_PLAN §2)** — Apple-hosted Background Assets:
   `vector` (TASVEG, geology, pre-1750; essential), `topo` + `relief` +
-  `plantid` (prefetch), `aerial`, `tasmap`, `season-2020…2026` (on demand).
+  `plantid` (prefetch), `encoder-<chip>` (the app gets its own), `aerial`, `tasmap`, `season-2020…2026` (on demand).
   Built with `xcrun ba-package` (`pipeline/build_packs.py`), uploaded
   LOCALLY with `altool` (`pipeline/upload_packs.sh <ids>`), never from CI.
   In development the app reads the developer's `data/*.pmtiles` via
@@ -722,23 +722,25 @@ milestones, map-proof results); the design brief and language is
   never "couldn't be opened". Common names: `build_ship.py au-common`
   (iNat, cached per id) fills every class without a UN common name,
   Tasmanian rows included (886 on 2026-11-06), then `v2`.
-- **Plant-ID encoder asset:** `export_coreai.py` (its docstring has the uv
-  line; ~20 s) → `ship/encoder/PlantEncoder-w8.aimodel` + its sizes and
-  hashes in `ship/pipeline.json` `encoder.files` (run it again after
-  `build_ship.py data`; the app and build_packs.py check against them) →
-  `coreai_check.py` (~1.5 min) → `build_packs.py plantid --verify plantid`.
-  A pack with a new encoder FORMAT goes out right after the app build that
-  reads it: the new app with the old pack says "Model update on its way", the
-  old app with the new pack can't open it.
-- **Precompiled encoders (experiment, 2026-12-27):** commit first (the
-  manifests record the commit) → `uv run python3 -I
+- **Plant-ID encoder (one pack per chip):** `export_coreai.py` (its
+  docstring has the uv line; ~20 s) → `ship/encoder/PlantEncoder-w8.aimodel`
+  + hashes in `ship/pipeline.json` `encoder.files` (run it again after
+  `build_ship.py data`) → `coreai_check.py` (~1.5 min; compiles it for the
+  Mac like for the phones, notes the pass) → COMMIT (manifests record the
+  commit; build_packs.py refuses a dirty one) → `uv run python3 -I
   pipeline/plantid/compile_coreai.py [chip …]` (~1 min; Metal Toolchain) →
-  `build_packs.py encoder-h17p … --verify encoder-h17p,…` → upload. h17p,
-  h18p, h19p = every iPhone since the 16e (README). Redo after every new encoder.
-  Only the Diagnostics benchmark uses them (`PlantIDPrecompiled`, not a
-  `Pack` case, so not in Storage); README "Load time" has the numbers.
-  Once the 16e and the 18 Pro Max are measured: use them in Identify, or
-  delete the packs and the code.
+  `build_packs.py encoder-h17p … --verify encoder-h17p,…` → upload.
+  h17p, h18p, h19p = every iPhone since the 16e (2026-12). **A new chip:**
+  its name in `CHIPS` (compile_coreai.py), a line in `asset_packs.json`, a
+  `Pack` case (`Pack.encoders`, `StorageFacts` size), compile + upload, then
+  the app build. No fallback model (Leo, 2026-12-27: compiling on the phone
+  is horrible UX): on an unlisted chip Identify says it doesn't work there
+  and names the chip (`PlantIDUnsupported`; `-chip h99p` in the simulator).
+  That includes the 2020 iPad. The packs are `onDemand` in the manifest (the
+  system would fetch every chip's); the app requests its own at launch.
+  Tables and encoder update separately and nothing compares them yet: before
+  shipping a RETRAINED encoder, give both manifests an embedding version and
+  check it at load (old heads on new embeddings answer wrongly, silently).
 - **Plant-ID provenance (Leo, 2026-11-05): no weights we can't regenerate.**
   Every script that produced data, embeddings, weights, thresholds or an
   evaluation number is committed (pipeline/plantid/, its notes/ folder and
@@ -798,20 +800,19 @@ milestones, map-proof results); the design brief and language is
 
 ## Native gotchas (map proof + milestone 1, 2026-11-03)
 
-- **Plant ID's encoder runs with Core AI on the GPU** (2026-12-27; Core ML
-  on the Neural Engine before). Core ML compiles the whole network for the
-  Neural Engine on the device (~30 s on the 16e in our 2026-11 test, minutes
-  in Leo's use) and caches it under the model folder's absolute PATH: the
-  same bytes at another path compile again (measured on the Mac; iOS moving
-  the app's container on an update would do that — inferred). Core AI's cache
-  goes by content, so the pack's file is loaded in place; the app's own model
-  copy is gone. M4: first load 1.5–3 s, later 0.34 s (README "Load time");
-  not yet measured on an iPhone. **Core AI ends the process, not throws,
-  when the disk fills up while it prepares a model or the program's bytes are
-  damaged** (macOS 27.3), so a first load checks free space (model + 250 MB)
-  and the file's SHA-256 first. No Core AI in the simulator: use
-  `-plantIDFake` there, and `pipeline/plantid/coreai_check.py` for the real
-  encoder on the Mac. iPad speed doesn't matter for plant ID (Izzy, 2026-12).
+- **Plant ID's encoder is compiled ahead of time for the chip's Neural
+  Engine and run by Core AI** (2026-12-27; Core ML before). Core ML compiled
+  the whole network on the device (~30 s on the 16e in our 2026-11 test,
+  minutes in Leo's use) and cached it under the model folder's PATH; Core
+  AI's cache goes by content, so the pack's file is loaded in place. A
+  smaller preparation step stays on the device, once per model and iOS
+  version, done when the pack arrives (`PlantIDPreparation`). M4: first load
+  1.4–10 s, later 0.08 s (README "Load time"); not yet measured on an
+  iPhone. **Core AI ends the process, not throws, when the disk fills up
+  while it prepares a model or the program's bytes are damaged** (macOS
+  27.3), so a first load checks free space (model + 250 MB) and SHA-256
+  first. No Core AI in the simulator: use `-plantIDFake` there, and
+  `pipeline/plantid/coreai_check.py` for the real encoder on the Mac.
 - **Never remove a downloaded pack from code — only her tap does**
   (2026-11-08, iPhone 16e, iOS 27.2, build 16): the automatic repair
   (integrity damage → `remove(assetPackWithID:)` → request again) acted
@@ -1193,12 +1194,13 @@ tree data sheets are fetched by the device straight from their publishers
 
 ## Status log
 
-- 2026-12-27: Plant ID's encoder moved from Core ML (Neural Engine) to Core
-  AI (GPU), to cut load times Leo saw as minutes on the 16e: pack, app,
-  pipeline, checks (README "Load time"). One adversarial review (process
-  ended by a full disk or a damaged file, the old 0.6 GB copy's cleanup,
-  provenance). NOT yet measured on an iPhone: load time, memory, sending the
-  app to the background during a load.
+- 2026-12-27: Plant ID's encoder moved from Core ML to Core AI, compiled
+  ahead of time per chip in packs of its own (`encoder-h17p/h18p/h19p`), to
+  cut load times Leo saw as minutes on the 16e (README "Load time"). No
+  general model any more; an unlisted chip is told so. NOT yet measured on
+  an iPhone: load time, memory, sending the app to the background during a
+  load. The slim `plantid` pack (tables only) goes out only once the new app
+  build is on the phones: the older app needs the encoder in the old one.
 - 2026-12-26: Plant log (`docs/PLANT_LOG.md`), Izzy's choices from an
   options sheet: keep an identified plant, a diary by day with tags, a page
   per plant, its own mark on the map; in the pins' store and iCloud. Also

@@ -211,7 +211,7 @@ struct SearchResultsView: View {
             EmptyView()
         } else if search.results.isEmpty {
             StateLine(symbol: "magnifyingglass",
-                      text: "No places match “\(search.query.trimmingCharacters(in: .whitespaces))”. Try a street, suburb or peak name.")
+                      text: "No places match “\(search.query.trimmingCharacters(in: .whitespaces))”. Check the spelling, or try a street, suburb or mountain.")
                 .accessibilityIdentifier("search-no-results")
         } else {
             rows(search.results)

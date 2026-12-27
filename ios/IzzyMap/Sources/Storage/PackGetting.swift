@@ -43,7 +43,7 @@ extension View {
             Button("Cancel", role: .cancel) {}
         } message: { r in
             let free = r.free.map { " This \(DeviceNoun.current) has \(StorageText.size(Int($0))) free." } ?? ""
-            Text("\(r.title) takes \(StorageText.size(Int(r.unpacked))) once it's here, but while it arrives the download and the unpacked map sit side by side: about \(StorageText.about(Int(r.need))) free, plus room for the system.\(free) Remove something in Storage first, or try anyway.")
+            Text("\(r.title) needs about \(StorageText.about(Int(r.need))) of free space while it downloads. Afterwards it uses \(StorageText.size(Int(r.unpacked))).\(free) Remove something in Storage first, or try anyway.")
         }
     }
 }

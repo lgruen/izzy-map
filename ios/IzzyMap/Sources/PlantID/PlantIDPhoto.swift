@@ -37,7 +37,7 @@ nonisolated struct PlantIDPhoto: Sendable {
 
     nonisolated enum DecodeError: LocalizedError {
         case notAnImage
-        var errorDescription: String? { "This file isn’t a photo IzzyMap can read." }
+        var errorDescription: String? { "IzzyMap can’t open this type of photo." }
     }
 
     /// A photo file (PhotosPicker's data: JPEG, HEIC, PNG…).

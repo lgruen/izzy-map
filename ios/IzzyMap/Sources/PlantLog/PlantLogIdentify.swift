@@ -111,7 +111,7 @@ struct KeepInLogRow: View {
     var body: some View {
         Group {
             if unavailable {
-                Label("Plants can’t be kept right now: your saved pins and plants couldn’t be opened. Restarting IzzyMap may help.",
+                Label("You can’t save this plant right now because your plant log couldn’t be opened. Close IzzyMap, open it again, and try once more.",
                       systemImage: StateSymbol.failed)
                     .font(.footnote)
                     .foregroundStyle(DesignColor.secondaryInk)
@@ -132,7 +132,7 @@ struct KeepInLogRow: View {
                 .frame(minHeight: 50)
             case let .failed(why):
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("It couldn’t be kept. \(why)", systemImage: StateSymbol.failed)
+                    Label("This plant couldn’t be saved. \(why)", systemImage: StateSymbol.failed)
                         .font(.footnote)
                         .foregroundStyle(DesignColor.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)

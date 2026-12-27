@@ -108,60 +108,70 @@ public enum PackIntegrity {
     /// The plant-ID folder: each file the app `required`s (the pack's own
     /// list) present, at the size pipeline.json's `files` records for it
     /// (`bytes` — build_ship.py writes it, build_packs.py asserts `files` =
-    /// the packed set), and the encoder's files at the sizes it records under
-    /// `encoder.files` (export_coreai.py). Names
-    /// pipeline.json records beyond `required` are ignored: only what the
-    /// app reads can make it a damaged pack. `prefix` names them in the report.
-    public static func plantID(_ dir: URL, prefix: String = "plantid/", encoder: String = "PlantEncoder-w8.aimodel",
-                               required: [String]) -> Report {
-        var out: [FileCheck] = []
-        let manifestURL = dir.appending(path: "pipeline.json")
-        var recorded: [String: Int64] = [:]
-        var encoderFiles: [String: Int64] = [:]
-        switch size(manifestURL) {
-        case let .failure(f):
-            out.append(FileCheck(path: prefix + "pipeline.json", have: nil, need: nil, verdict: f))
-        case let .success(have):
-            switch read(manifestURL, offset: 0, count: Int(clamping: have)) {
-            case let .failure(f):
-                out.append(FileCheck(path: prefix + "pipeline.json", have: have, need: nil, verdict: f))
-            case let .success(data):
-                if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                    out.append(FileCheck(path: prefix + "pipeline.json", have: have, need: have, verdict: .ok))
-                    func sizes(_ files: Any?) -> [String: Int64] {
-                        ((files as? [String: Any]) ?? [:]).compactMapValues { (($0 as? [String: Any])?["bytes"] as? NSNumber)?.int64Value }
-                    }
-                    recorded = sizes(json["files"])
-                    encoderFiles = sizes((json["encoder"] as? [String: Any])?["files"])
-                } else {
-                    // a cut-off JSON file: its end is missing
-                    out.append(FileCheck(path: prefix + "pipeline.json", have: have, need: nil, verdict: .malformed("not valid JSON")))
-                }
-            }
-        }
-        func check(_ name: String, need: Int64?) {
-            switch size(dir.appending(path: name)) {
-            case let .success(have):
-                let verdict: FileCheck.Verdict = need.map { have == $0 ? .ok : have < $0 ? .truncated : .malformed("larger than recorded") } ?? .ok
-                out.append(FileCheck(path: prefix + name, have: have, need: need, verdict: verdict))
-            case let .failure(f):
-                out.append(FileCheck(path: prefix + name, have: nil, need: need, verdict: f))
-            }
-        }
-        for name in Set(required).sorted() where name != "pipeline.json" { check(name, need: recorded[name]) }
-        for (name, bytes) in encoderFiles.sorted(by: { $0.key < $1.key }) { check("\(encoder)/\(name)", need: bytes) }
-        return Report(files: out)
+    /// the packed set). Names pipeline.json records beyond `required` are
+    /// ignored: only what the app reads can make it a damaged pack. `prefix`
+    /// names them in the report.
+    public static func plantID(_ dir: URL, prefix: String = "plantid/", required: [String]) -> Report {
+        let (manifest, json) = manifest(dir.appending(path: "pipeline.json"), prefix: prefix)
+        let recorded = entries(json?["files"])
+        return Report(files: [manifest] + Set(required).sorted().filter { $0 != "pipeline.json" }.map {
+            sized(dir.appending(path: $0), path: prefix + $0, need: recorded[$0]?.bytes)
+        })
     }
 
-    /// Whether every file `manifest` records for the encoder `asset` (its
-    /// `encoder.files`) is there with the recorded SHA-256; nil: nothing
-    /// recorded, or a file can't be read. Reads the whole model.
+    /// An encoder's files at the sizes its `manifest` (`encoder.files`,
+    /// compile_coreai.py) records.
+    public static func encoder(_ asset: URL, manifest url: URL, prefix: String) -> Report {
+        let (manifest, _) = manifest(url, prefix: prefix)
+        return Report(files: [manifest] + encoderFiles(url).sorted { $0.key < $1.key }.map {
+            sized(asset.appending(path: $0.key), path: "\(prefix)\(asset.lastPathComponent)/\($0.key)", need: $0.value.bytes)
+        })
+    }
+
+    /// What an encoder's manifest records per file (empty: unreadable).
+    public static func encoderFiles(_ manifest: URL) -> [String: (bytes: Int64?, sha256: String?)] {
+        let json = (try? Data(contentsOf: manifest)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        return entries((json?["encoder"] as? [String: Any])?["files"])
+    }
+
+    private static func entries(_ files: Any?) -> [String: (bytes: Int64?, sha256: String?)] {
+        ((files as? [String: [String: Any]]) ?? [:]).mapValues { (($0["bytes"] as? NSNumber)?.int64Value, $0["sha256"] as? String) }
+    }
+
+    private static func manifest(_ url: URL, prefix: String) -> (FileCheck, [String: Any]?) {
+        let path = prefix + url.lastPathComponent
+        let have: Int64
+        switch size(url) {
+        case let .success(s): have = s
+        case let .failure(f): return (FileCheck(path: path, have: nil, need: nil, verdict: f), nil)
+        }
+        switch read(url, offset: 0, count: Int(clamping: have)) {
+        case let .failure(f): return (FileCheck(path: path, have: have, need: nil, verdict: f), nil)
+        case let .success(data):
+            // a cut-off JSON file: its end is missing
+            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            else { return (FileCheck(path: path, have: have, need: nil, verdict: .malformed("not valid JSON")), nil) }
+            return (FileCheck(path: path, have: have, need: have, verdict: .ok), json)
+        }
+    }
+
+    private static func sized(_ url: URL, path: String, need: Int64?) -> FileCheck {
+        switch size(url) {
+        case let .success(have):
+            let verdict: FileCheck.Verdict = need.map { have == $0 ? .ok : have < $0 ? .truncated : .malformed("larger than recorded") } ?? .ok
+            return FileCheck(path: path, have: have, need: need, verdict: verdict)
+        case let .failure(f): return FileCheck(path: path, have: nil, need: need, verdict: f)
+        }
+    }
+
+    /// Whether every file `manifest` records for the encoder `asset` is there
+    /// with the recorded SHA-256; nil: nothing recorded, or a file can't be
+    /// read. Reads the whole model.
     public static func encoderMatchesRecord(_ asset: URL, manifest: URL) -> Bool? {
-        guard let data = try? Data(contentsOf: manifest),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let files = (json["encoder"] as? [String: Any])?["files"] as? [String: [String: Any]], !files.isEmpty else { return nil }
+        let files = encoderFiles(manifest)
+        guard !files.isEmpty else { return nil }
         for (name, entry) in files {
-            guard let want = entry["sha256"] as? String else { return nil }
+            guard let want = entry.sha256 else { return nil }
             let url = asset.appending(path: name)
             if case .failure(.missing) = size(url) { return false }
             guard let have = sha256(url) else { return nil }

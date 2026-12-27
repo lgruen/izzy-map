@@ -26,11 +26,16 @@ struct PackTests {
         #expect(Pack.allCases.filter(\.isRemovable).count == 9)
     }
 
-    /// Diagnostics' experiment: its packs stay out of Storage and the map.
-    @Test func precompiledEncodersAreNoPacksOfTheApp() {
-        #expect(PlantIDPrecompiled.architectures.allSatisfy { Pack(rawValue: PlantIDPrecompiled.pack($0)) == nil })
-        #expect(PlantIDPrecompiled.asset("h17p") == "PlantEncoder-w8.h17p.aimodelc")
-        #expect(PlantIDPrecompiledPack.architecture == nil)   // the simulator has no Core AI
+    /// Every device gets the encoder of its own chip and no other; a chip
+    /// without one can't identify, and Identify says so.
+    @Test func eachChipHasItsOwnEncoder() {
+        #expect(Pack.encoder == .encoderH17p)   // the simulator stands in for a 16e
+        #expect(Pack.allCases.filter(\.isEncoder) == [.encoderH17p])
+        #expect(Pack.encoder(chip: "h19p") == .encoderH19p)
+        #expect(Pack.encoder(chip: "h20p") == nil && Pack.encoder(chip: nil) == nil)
+        #expect(EncoderFiles.asset(in: URL(filePath: "/x/encoder-h18p")).lastPathComponent == "PlantEncoder-w8.h18p.aimodelc")
+        #expect(PlantIDModelPresence.of(hasSource: false, resolved: true, chip: "h20p") == .unsupported(chip: "h20p"))
+        #expect(CoreArrival.core.contains(.encoderH17p))
     }
 
     /// Core AI may end the process while preparing: the next launch leaves
