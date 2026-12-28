@@ -802,13 +802,22 @@ milestones, map-proof results); the design brief and language is
 
 - **Plant ID's encoder is compiled ahead of time for the chip's Neural
   Engine and run by Core AI** (2026-12-27; Core ML before). Core ML compiled
-  the whole network on the device (~30 s on the 16e in our 2026-11 test,
-  minutes in Leo's use) and cached it under the model folder's PATH; Core
+  the whole network on the device (~30 s on the 16e in our 2026-11 test) and
+  cached it under the model folder's PATH, so the app loaded from a copy of
+  its own; on Izzy's 16e that step was 131 s of her last 143 s load. Core
   AI's cache goes by content, so the pack's file is loaded in place. A
   smaller preparation step stays on the device, once per model and iOS
   version, done when the pack arrives (`PlantIDPreparation`). M4: first load
   1.4–10 s, later 0.08 s (README "Load time"); iPhone 18 Pro Max: 0.11 s
-  once prepared (first load not recorded), 16e not measured yet. **Core AI ends the process, not throws, when the disk fills up
+  once prepared (first load not recorded); Izzy's 16e "almost instant" (Leo,
+  2026-12-28; no figure). **Our encoders (Xcode 27.3) are only known to work
+  on iOS 27.3 or later**, although compiled with `--min-deployment-version
+  27.0`: on Izzy's 16e with 27.2.1 the load failed every time, and worked
+  after she updated iOS (2026-12-28). The error was never seen (Diagnostics
+  records it since build 32: "plant ID last failure"); a public report has
+  27.2.1's Neural Engine rejecting attention models, fixed in 27.3
+  (apple/coreai-models#582). Nothing in the app checks for this. Try a new
+  encoder on the oldest iOS in use BEFORE telling them to update. **Core AI ends the process, not throws, when the disk fills up
   while it prepares a model or the program's bytes are damaged** (macOS
   27.3), so a first load checks free space (model + 250 MB) and SHA-256
   first. No Core AI in the simulator: use `-plantIDFake` there, and
@@ -825,8 +834,8 @@ milestones, map-proof results); the design brief and language is
   `descriptor(for:)` opened every file at full size both times. So: clone
   from the descriptor into our container, else `url(for:)`, else a copy.
   iOS 27.3 allows the clone (Leo's iPhone, build 31, 2026-12-28: every pack,
-  reused on the next launch; lookup 74 ms instead of 12.2 s); older iOS
-  versions unchecked. Diagnostics has "files by: clone / url(for:) / copy"
+  reused on the next launch; lookup 74 ms instead of 12.2 s), and so
+  does 27.2.1 (Izzy's 16e, same day). Diagnostics has "files by: clone / url(for:) / copy"
   and the errno, per pack. Never call
   `url(for:)` for a check or a report: it writes into the pack's folder and
   copies what it is asked for (Diagnostics used to stage all 18,000
@@ -1203,20 +1212,26 @@ tree data sheets are fetched by the device straight from their publishers
 
 ## Status log
 
+- 2026-12-28 (build 32): an update that iOS stops part-way is asked for again
+  (`PackStore.resumeStalledUpdate`), after Leo's `plantid` update stuck at
+  76 %. NOT verified on an iPhone: his finished after a minor iOS update,
+  which may have been what freed it. Diagnostics records why the plant ID
+  model didn't load. Plant ID works on both phones, "almost instant" on
+  Izzy's 16e, once it was off iOS 27.2.1 (see Native gotchas).
 - 2026-12-28: Packs open without `url(for:)`, after it threw for every pack
   on Leo's iPhone (see Native gotchas): `PackFiles` clones, else asks for the
   URL, else copies; reference photos are opened one by one (the launch
   lookup took 12.2 s, 11.8 s of it staging their folder). Finished downloads
   say "getting ready" instead of "100 %". Verified on
   that iPhone the same day (build 31, iOS 27.3): it opened every pack again
-  without a reinstall, all by clone, lookup 74 ms. Not seen yet: the plain
-  copy, and the 16e.
+  without a reinstall, all by clone, lookup 74 ms; Izzy's 16e the same.
+  Not seen yet: the plain copy.
 - 2026-12-27: Plant ID's encoder moved from Core ML to Core AI, compiled
   ahead of time per chip in packs of its own (`encoder-h17p/h18p/h19p`), to
   cut load times Leo saw as minutes on the 16e (README "Load time"). No
-  general model any more; an unlisted chip is told so. NOT yet measured on
-  an iPhone: load time, memory, sending the app to the background during a
-  load. The slim `plantid` pack (tables only) goes out only once the new app
+  general model any more; an unlisted chip is told so. Works on both
+  phones since 2026-12-28; NOT checked there: memory, sending the app to the
+  background during a load. The slim `plantid` pack (tables only) goes out only once the new app
   build is on the phones: the older app needs the encoder in the old one.
 - 2026-12-26: Plant log (`docs/PLANT_LOG.md`), Izzy's choices from an
   options sheet: keep an identified plant, a diary by day with tags, a page

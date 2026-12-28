@@ -188,7 +188,10 @@ compiled ahead of time for one chip's Neural Engine (`compile_coreai.py`), in
 a pack per chip. Leo reported loads of *minutes* on the iPhone 16e. Reading
 0.6 GB isn't the cost: the Neural Engine runs only programs compiled for the
 exact chip, so Core ML compiled the whole network on the device, and cached
-that under the model folder's path. Measured on the M4 (macOS 27.3), load +
+that under the model folder's path. The app therefore loaded from a copy of
+its own, and on the 16e that was the larger part: Izzy's last Core ML load
+(2026-12-26) took 143 s, 131 s in the app's copy step and 12 s in Core ML.
+Measured on the M4 (macOS 27.3), load +
 first prediction:
 
 | | first load | later loads | per photo | model folder moved |
@@ -203,8 +206,11 @@ The first load varies: 1.4–4 s the first time a program asked, 8–10 s after
 the prepared copy had been deleted. The app does it when the pack arrives
 (`PlantIDPreparation`), not when Identify opens (Apple's advice); iOS repeats
 it after a system update and keeps the prepared copy (~0.6 GB, `.persistent`)
-beside the pack's file. **Not measured yet: any of this on an iPhone**
-(Diagnostics ▸ Benchmark identifier load).
+beside the pack's file. On the phones (2026-12-28): 0.11 s once prepared on
+Leo's iPhone 18 Pro Max (iOS 27.3), "almost instant" on Izzy's 16e, no figure
+taken. **Not measured: the first load on an iPhone** (Diagnostics ▸ Benchmark
+identifier load). On iOS 27.2.1 the 16e's encoder did not load at all; it did
+after an iOS update (CLAUDE.md "Native gotchas").
 
 On 200 A-test photos the app's Swift encoder + scorer against the Core ML w8
 embeddings: cosine mean 0.9998, min 0.9994, the same first answer on 198 (200
