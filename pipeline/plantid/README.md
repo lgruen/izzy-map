@@ -206,11 +206,11 @@ The first load varies: 1.4–4 s the first time a program asked, 8–10 s after
 the prepared copy had been deleted. The app does it when the pack arrives
 (`PlantIDPreparation`), not when Identify opens (Apple's advice); iOS repeats
 it after a system update and keeps the prepared copy (~0.6 GB, `.persistent`)
-beside the pack's file. On the phones (2026-12-28): 0.11 s once prepared on
-Leo's iPhone 18 Pro Max (iOS 27.3), "almost instant" on Izzy's 16e, no figure
-taken. **Not measured: the first load on an iPhone** (Diagnostics ▸ Benchmark
-identifier load). On iOS 27.2.1 the 16e's encoder did not load at all; it did
-after an iOS update (CLAUDE.md "Native gotchas").
+beside the pack's file. On Leo's iPhone 18 Pro Max (iOS 27.3.1, 2026-12-30,
+Diagnostics ▸ Benchmark identifier load): first load 13.2 s, later 0.07 s,
+0.04 s per prediction, 1.04 GB footprint while loaded. Izzy's 16e: "almost
+instant" once prepared, **not measured**. Twice every load failed until the prepared copy was made anew
+(CLAUDE.md "Native gotchas").
 
 On 200 A-test photos the app's Swift encoder + scorer against the Core ML w8
 embeddings: cosine mean 0.9998, min 0.9994, the same first answer on 198 (200

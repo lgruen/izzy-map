@@ -808,16 +808,27 @@ milestones, map-proof results); the design brief and language is
   AI's cache goes by content, so the pack's file is loaded in place. A
   smaller preparation step stays on the device, once per model and iOS
   version, done when the pack arrives (`PlantIDPreparation`). M4: first load
-  1.4–10 s, later 0.08 s (README "Load time"); iPhone 18 Pro Max: 0.11 s
-  once prepared (first load not recorded); Izzy's 16e "almost instant" (Leo,
-  2026-12-28; no figure). **Our encoders (Xcode 27.3) are only known to work
-  on iOS 27.3 or later**, although compiled with `--min-deployment-version
-  27.0`: on Izzy's 16e with 27.2.1 the load failed every time, and worked
-  after she updated iOS (2026-12-28). The error was never seen (Diagnostics
-  records it since build 32: "plant ID last failure"); a public report has
-  27.2.1's Neural Engine rejecting attention models, fixed in 27.3
-  (apple/coreai-models#582). Nothing in the app checks for this. Try a new
-  encoder on the oldest iOS in use BEFORE telling them to update. **Core AI ends the process, not throws, when the disk fills up
+  1.4–10 s, later 0.08 s (README "Load time"); iPhone 18 Pro Max: first
+  load 13.2 s, later 0.07 s, 1.04 GB footprint while loaded; Izzy's 16e "almost instant" (Leo,
+  2026-12-28; no figure). **The prepared copy can stop working, and Core AI
+  then fails every load instead of making another** (Leo's iPhone, 27.3.1,
+  build 32, 2026-12-30: `_GenericObjCError.nilError` while
+  `AIModelCache.model(for:)` still returned the model; the same encoder had
+  loaded there two days before). Another app met the same error after
+  reinstalls and cures it by deleting the entry (ultralytics yolo-ios-app).
+  So `PlantIDEncoder.loadNow` prepares it again, once, and
+  `PlantIDPreparation` tries a load at launch after the app's folder moved
+  (app update) or iOS changed. The trigger is UNKNOWN: moving the model, or
+  the folder with the prepared copy, did not break it on the Mac; deleting
+  the copy's delegates folder gives the same behaviour with another error,
+  and the recovery works there. By hand: Diagnostics ▸ Benchmark identifier
+  load deletes the copy; that cured Leo's iPhone (build 32: "as it is"
+  failed in 35 ms, the next loads and Identify worked). Izzy's 16e (27.2.1, build 31, 2026-12-28) failed
+  every load until she updated iOS: perhaps this (an iOS update discards
+  prepared copies), perhaps 27.2.1 itself (apple/coreai-models#582); that
+  error was never seen, and our encoders (Xcode 27.3) have not been seen to
+  work below iOS 27.3. Try a new encoder on the oldest iOS in use BEFORE
+  telling them to update. **Core AI ends the process, not throws, when the disk fills up
   while it prepares a model or the program's bytes are damaged** (macOS
   27.3), so a first load checks free space (model + 250 MB) and SHA-256
   first. No Core AI in the simulator: use `-plantIDFake` there, and
@@ -1212,12 +1223,16 @@ tree data sheets are fetched by the device straight from their publishers
 
 ## Status log
 
+- 2026-12-30: Plant ID recovers from a prepared copy that no longer loads
+  (Leo's iPhone, build 32; see Native gotchas). Recovery checked with the
+  app's loader and real Core AI on the Mac. On the iPhone, deleting the copy
+  by hand cured it; the app doing so by itself is NOT seen there yet.
 - 2026-12-28 (build 32): an update that iOS stops part-way is asked for again
   (`PackStore.resumeStalledUpdate`), after Leo's `plantid` update stuck at
   76 %. NOT verified on an iPhone: his finished after a minor iOS update,
   which may have been what freed it. Diagnostics records why the plant ID
   model didn't load. Plant ID works on both phones, "almost instant" on
-  Izzy's 16e, once it was off iOS 27.2.1 (see Native gotchas).
+  Izzy's 16e after an iOS update (see Native gotchas).
 - 2026-12-28: Packs open without `url(for:)`, after it threw for every pack
   on Leo's iPhone (see Native gotchas): `PackFiles` clones, else asks for the
   URL, else copies; reference photos are opened one by one (the launch

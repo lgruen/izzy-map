@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import os
 import SwiftUI
+import Synchronization
 import UIKit
 
 /// "Benchmark identifier load" (Diagnostics; only ever on her tap, after a
@@ -45,7 +46,12 @@ nonisolated enum PlantIDBenchmark {
         func col(_ s: String, _ w: Int) -> String { String(repeating: " ", count: max(0, w - s.count)) + s }
         let t0 = ContinuousClock.now
         let encoder: any PlantEncoding
-        do { encoder = try await PlantIDEncoder.load(EncoderFiles.asset(in: folder), manifest: folder.appending(path: EncoderFiles.manifest)) } catch {
+        let renewed = Mutex(false)
+        do {
+            encoder = try await PlantIDEncoder.load(EncoderFiles.asset(in: folder), manifest: folder.appending(path: EncoderFiles.manifest)) {
+                renewed.withLock { $0 = true }
+            }
+        } catch {
             return "failed after \(ms(t0.duration(to: .now))) ms: \(error.localizedDescription)"
         }
         let load = t0.duration(to: .now)
@@ -59,6 +65,7 @@ nonisolated enum PlantIDBenchmark {
         let p2 = t2.duration(to: .now)
         let footprint = MemoryUse.footprintMB().map { "\($0) MB" } ?? "?"
         return col(ms(load), 10) + col(ms(p1), 10) + col(ms(p2), 10) + col(footprint, 11)
+            + (renewed.withLock { $0 } ? "  (the prepared copy didn't load: prepared again)" : "")
     }
 
     /// Seconds since this process started, for "app running for n s" (a

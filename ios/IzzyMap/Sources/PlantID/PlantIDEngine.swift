@@ -121,7 +121,14 @@ actor PlantIDEngine {
                 Self.logger.info("model: \(scorer.labels.count) classes, T \(m.temperature), ladder \(m.ladder.species) / \(m.ladder.genus)")
             }
             let first = PlantIDLoadLog.isFirstLoad(encoderDir)
-            let encoder = try await PlantIDEncoder.load(EncoderFiles.asset(in: encoderDir), manifest: encoderDir.appending(path: EncoderFiles.manifest))
+            let renewed = Mutex(false)
+            defer { if renewed.withLock({ $0 }) { Task { @MainActor in PlantIDPreparation.renewing(false) } } }
+            let encoder = try await PlantIDEncoder.load(EncoderFiles.asset(in: encoderDir), manifest: encoderDir.appending(path: EncoderFiles.manifest)) {
+                renewed.withLock { $0 = true }
+                await PlantIDPreparation.renewing(true)
+            }
+            // it works: a launch check that never came back no longer counts
+            PlantIDPreparation.end()
             step("encoder load")
             do {
                 _ = try await encoder.embedding(PlantIDEncoder.blank)
