@@ -159,11 +159,11 @@ struct PlantIDFraming: View {
             ProgressView()
                 .tint(.white)
                 .controlSize(.large)
-            Text(session.preparing ? "Getting ready…" : "Identifying…")
+            Text(session.preparing || PlantIDPreparation.shared.isRunning ? "Getting ready…" : "Identifying…")
                 .font(.headline)
                 .foregroundStyle(.white)
-            if session.preparing, session.firstLoad {
-                Text("This takes longer the first time.")
+            if PlantIDGettingReady.shows(session) {
+                Text("This takes longer after a download or an update.")
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.8))
             }

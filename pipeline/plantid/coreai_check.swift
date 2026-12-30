@@ -4,7 +4,14 @@
 import Foundation
 import IzzyKit
 
+// what PlantIDEncoder.swift uses of the app
 nonisolated enum PlantIDFailure: Error { case model(String), prediction(String), damaged(String), noSpace(Int64) }
+nonisolated enum PlantIDLoadLog {
+    static func recordFailure(_ error: any Error, stage: String) { print("\(stage): \(error)") }
+}
+nonisolated enum PackStore {
+    static func describe(_ error: any Error) -> String { "\((error as NSError).domain) \((error as NSError).code) [\(error)]" }
+}
 
 @main struct Check {
     static func floats(_ path: String) throws -> [Float] {

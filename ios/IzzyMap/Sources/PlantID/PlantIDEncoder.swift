@@ -104,11 +104,51 @@ nonisolated enum PlantIDEncoder {
         }
     }
 
-    static func load(_ url: URL, manifest: URL) async throws -> any PlantEncoding {
-        try await Turn.shared.take { try await loadNow(url, manifest: manifest) }
+    /// `onRenew`: called when the prepared copy doesn't work and another is
+    /// being made (it takes as long as a first load).
+    static func load(_ url: URL, manifest: URL, onRenew: @escaping @Sendable () async -> Void = {}) async throws -> any PlantEncoding {
+        try await Turn.shared.take { try await loadNow(url, manifest: manifest, onRenew: onRenew) }
     }
 
-    private static func loadNow(_ url: URL, manifest: URL) async throws -> any PlantEncoding {
+    /// The copy the system prepared can stop working, and Core AI then fails
+    /// every load with `_GenericObjCError.nilError` instead of preparing
+    /// another (Leo's iPhone, 2026-12-30, after an app update had moved the
+    /// app's folder; others saw it after reinstalls). So a prepared model that
+    /// fails twice in a row is prepared again from the pack's file: once, not
+    /// at every load, if that doesn't help either.
+    private static func loadNow(_ url: URL, manifest: URL, onRenew: @Sendable () async -> Void) async throws -> any PlantEncoding {
+        let wasPrepared = isPrepared(url)
+        do {
+            let encoder = try await open(url, manifest: manifest)
+            EncoderPlace.noteLoaded(url)
+            return encoder
+        } catch let first as PlantIDFailure {
+            guard wasPrepared, case .model = first else { throw first }
+            // it may have been the moment (memory, the app leaving the screen)
+            if let encoder = try? await open(url, manifest: manifest) {
+                EncoderPlace.noteLoaded(url)
+                return encoder
+            }
+            guard EncoderPlace.mayRenew(url) else { throw first }
+            guard forgetNow() else {
+                throw PlantIDFailure.model("\(first), and the prepared copy couldn't be deleted")
+            }
+            EncoderPlace.noteRenewed(url)
+            logger.error("the prepared model doesn't load, preparing it again: \(String(describing: first), privacy: .public)")
+            await onRenew()
+            do {
+                let encoder = try await open(url, manifest: manifest)
+                EncoderPlace.noteLoaded(url)
+                PlantIDLoadLog.recordFailure(first, stage: "loading (worked after preparing it again)")
+                return encoder
+            } catch let second as PlantIDFailure {
+                guard case .model = second else { throw second }
+                throw PlantIDFailure.model("\(first), and after preparing it again \(second)")
+            }
+        }
+    }
+
+    private static func open(_ url: URL, manifest: URL) async throws -> any PlantEncoding {
         do {
             try await prepareNow(url, manifest: manifest)
             let model = try await AIModel(contentsOf: url, options: .default)
@@ -124,13 +164,16 @@ nonisolated enum PlantIDEncoder {
     /// Forgets what the system prepared (Diagnostics' benchmark: the next
     /// load is a first one).
     static func forget() async {
-        try? await Turn.shared.take { forgetNow() }
+        _ = try? await Turn.shared.take { forgetNow() }
     }
 
-    private static func forgetNow() {
+    @discardableResult
+    private static func forgetNow() -> Bool {
         do { try AIModelCache.default.deleteAll() } catch {
             logger.error("prepared models not deleted: \(String(describing: error), privacy: .public)")
+            return false
         }
+        return true
     }
 
     private struct Encoder: PlantEncoding {
@@ -156,9 +199,28 @@ nonisolated enum PlantIDEncoder {
     static var chip: String? { UserDefaults.standard.string(forKey: "chip") ?? "h17p" }
     static func isPrepared(_ url: URL) -> Bool { true }
     static func prepare(_ url: URL, manifest: URL) async throws {}
-    static func load(_ url: URL, manifest: URL) async throws -> any PlantEncoding {
+    static func load(_ url: URL, manifest: URL, onRenew: @escaping @Sendable () async -> Void = {}) async throws -> any PlantEncoding {
         throw PlantIDFailure.model("the simulator can’t run it")
     }
     static func forget() async {}
     #endif
+}
+
+/// Where, and under which iOS, the encoder last loaded, and where its
+/// prepared copy was replaced without that having helped yet. An app update
+/// moves the app's folder, which makes it a new place.
+nonisolated enum EncoderPlace {
+    private static let loadedKey = "plantIDLoadedFrom", renewedKey = "plantIDRenewedAt"
+
+    static func hasLoaded(_ url: URL, _ defaults: UserDefaults = .standard) -> Bool { defaults.string(forKey: loadedKey) == place(url) }
+    static func mayRenew(_ url: URL, _ defaults: UserDefaults = .standard) -> Bool { defaults.string(forKey: renewedKey) != place(url) }
+    static func noteRenewed(_ url: URL, _ defaults: UserDefaults = .standard) { defaults.set(place(url), forKey: renewedKey) }
+    static func noteLoaded(_ url: URL, _ defaults: UserDefaults = .standard) {
+        defaults.set(place(url), forKey: loadedKey)
+        defaults.removeObject(forKey: renewedKey)
+    }
+
+    private static func place(_ url: URL) -> String {
+        "\(url.path(percentEncoded: false)) \(ProcessInfo.processInfo.operatingSystemVersionString)"
+    }
 }

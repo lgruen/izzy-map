@@ -4,7 +4,9 @@ import os
 
 /// Core AI's last step on the device for a newly arrived (or, after an iOS
 /// update, the same) model, while she does something else (Apple's advice:
-/// never while someone waits for it), once per launch and model.
+/// never while someone waits for it), once per launch and model. After an app
+/// update too: the app's folder has moved, and the prepared copy inside it may
+/// not load any more (`PlantIDEncoder.loadNow` then prepares another).
 @MainActor
 @Observable
 final class PlantIDPreparation {
@@ -26,16 +28,20 @@ final class PlantIDPreparation {
     nonisolated private static let attemptKey = "plantIDPreparing"
 
     static func modelIsHere(_ dir: URL) {
+        #if canImport(CoreAI)
         guard !PlantIDBenchmarkRunner.shared.running else { return }
         let key = key(dir)
         guard tried.insert(key).inserted else { return }
         Task.detached(priority: .utility) {
             let logger = Logger(subsystem: "org.gruenschloss.izzymap", category: "PlantID")
             let encoder = EncoderFiles.asset(in: dir)
-            guard !PlantIDEncoder.isPrepared(encoder) else { return }
+            guard !PlantIDEncoder.isPrepared(encoder) || !EncoderPlace.hasLoaded(encoder) else { return }
             guard begin(key) else {
                 logger.error("model not prepared ahead: the last attempt never came back")
-                PlantIDLoadLog.recordFailure(PlantIDFailure.model("the last attempt never came back"), stage: "preparing")
+                // not over an earlier reason: this comes back at every launch
+                if PlantIDLoadLog.lastFailure() == nil {
+                    PlantIDLoadLog.recordFailure(PlantIDFailure.model("the last attempt never came back"), stage: "preparing")
+                }
                 return
             }
             PlantIDEngine.loadsInFlight.withLock { $0 += 1 }
@@ -46,7 +52,7 @@ final class PlantIDPreparation {
             }
             let start = ContinuousClock.now
             do {
-                try await PlantIDEncoder.prepare(encoder, manifest: dir.appending(path: EncoderFiles.manifest))
+                _ = try await PlantIDEncoder.load(encoder, manifest: dir.appending(path: EncoderFiles.manifest))
                 logger.info("model prepared ahead of Identify in \(start.duration(to: .now), privacy: .public)")
             } catch {
                 // Identify tries again and says what is wrong
@@ -55,12 +61,16 @@ final class PlantIDPreparation {
             }
             await MainActor.run { shared.isRunning = false }
         }
+        #endif
     }
+
+    /// Identify is making a new prepared copy: the same "getting ready".
+    static func renewing(_ on: Bool) { shared.isRunning = on }
 
     /// This model on this iOS: a new pack version can sit at the same path.
     private static func key(_ dir: URL) -> String {
         let v = try? dir.appending(path: EncoderFiles.manifest).resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
-        return "\(v?.fileSize ?? 0) \(v?.contentModificationDate?.timeIntervalSince1970 ?? 0) \(ProcessInfo.processInfo.operatingSystemVersionString)"
+        return "\(dir.path(percentEncoded: false)) \(v?.fileSize ?? 0) \(v?.contentModificationDate?.timeIntervalSince1970 ?? 0) \(ProcessInfo.processInfo.operatingSystemVersionString)"
     }
 
     /// Notes the attempt; false: the same one was begun before and never ended.

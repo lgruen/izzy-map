@@ -51,6 +51,22 @@ struct PackTests {
         defaults.removePersistentDomain(forName: "preparation-test")
     }
 
+    /// An app update moves the app's folder: the model is tried again there,
+    /// and a prepared copy that doesn't load is replaced once, not each time.
+    @Test func aMovedModelIsTriedAgainAndRenewedOnce() throws {
+        let defaults = try #require(UserDefaults(suiteName: "encoder-place-test"))
+        defaults.removePersistentDomain(forName: "encoder-place-test")
+        let before = URL(filePath: "/a/encoder"), after = URL(filePath: "/b/encoder")
+        #expect(!EncoderPlace.hasLoaded(before, defaults) && EncoderPlace.mayRenew(before, defaults))
+        EncoderPlace.noteLoaded(before, defaults)
+        #expect(EncoderPlace.hasLoaded(before, defaults) && !EncoderPlace.hasLoaded(after, defaults))
+        EncoderPlace.noteRenewed(after, defaults)
+        #expect(!EncoderPlace.mayRenew(after, defaults) && EncoderPlace.mayRenew(before, defaults))
+        EncoderPlace.noteLoaded(after, defaults)
+        #expect(EncoderPlace.mayRenew(after, defaults))
+        defaults.removePersistentDomain(forName: "encoder-place-test")
+    }
+
     /// Diagnostics says why the model didn't load, in the system's words.
     @Test func aFailedLoadIsKeptForDiagnostics() throws {
         let defaults = try #require(UserDefaults(suiteName: "load-failure-test"))
