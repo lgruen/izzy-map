@@ -808,8 +808,8 @@ milestones, map-proof results); the design brief and language is
   AI's cache goes by content, so the pack's file is loaded in place. A
   smaller preparation step stays on the device, once per model and iOS
   version, done when the pack arrives (`PlantIDPreparation`). M4: first load
-  1.4–10 s, later 0.08 s (README "Load time"); iPhone 18 Pro Max: 0.11 s
-  once prepared (first load not recorded); Izzy's 16e "almost instant" (Leo,
+  1.4–10 s, later 0.08 s (README "Load time"); iPhone 18 Pro Max: first
+  load 13.2 s, later 0.07 s, 1.04 GB footprint while loaded; Izzy's 16e "almost instant" (Leo,
   2026-12-28; no figure). **The prepared copy can stop working, and Core AI
   then fails every load instead of making another** (Leo's iPhone, 27.3.1,
   build 32, 2026-12-30: `_GenericObjCError.nilError` while
@@ -822,7 +822,8 @@ milestones, map-proof results); the design brief and language is
   the folder with the prepared copy, did not break it on the Mac; deleting
   the copy's delegates folder gives the same behaviour with another error,
   and the recovery works there. By hand: Diagnostics ▸ Benchmark identifier
-  load deletes the copy. Izzy's 16e (27.2.1, build 31, 2026-12-28) failed
+  load deletes the copy; that cured Leo's iPhone (build 32: "as it is"
+  failed in 35 ms, the next loads and Identify worked). Izzy's 16e (27.2.1, build 31, 2026-12-28) failed
   every load until she updated iOS: perhaps this (an iOS update discards
   prepared copies), perhaps 27.2.1 itself (apple/coreai-models#582); that
   error was never seen, and our encoders (Xcode 27.3) have not been seen to
@@ -1224,7 +1225,8 @@ tree data sheets are fetched by the device straight from their publishers
 
 - 2026-12-30: Plant ID recovers from a prepared copy that no longer loads
   (Leo's iPhone, build 32; see Native gotchas). Recovery checked with the
-  app's loader and real Core AI on the Mac, NOT on an iPhone.
+  app's loader and real Core AI on the Mac. On the iPhone, deleting the copy
+  by hand cured it; the app doing so by itself is NOT seen there yet.
 - 2026-12-28 (build 32): an update that iOS stops part-way is asked for again
   (`PackStore.resumeStalledUpdate`), after Leo's `plantid` update stuck at
   76 %. NOT verified on an iPhone: his finished after a minor iOS update,
